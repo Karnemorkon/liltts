@@ -27,7 +27,8 @@ _ORDER = ("model.text_stage.symbol_table.", "model.text_stage.stress_table.", "m
           "model.timing_stage.first_norm.", "model.timing_stage.second_norm.", "model.timing_stage.readout.",
           "model.frame_stage.voice_table.", "model.frame_stage.position_projection.", "model.prosody_stage.",
           "model.acoustic_stage.", "model.text_stage.style_table.", "model.frame_stage.style_table.",
-          "model.focus_stage.", "model.source_filter_stage.", "auxiliary_mel_readout.")
+          "model.frame_stage.focus_table.", "model.focus_stage.", "model.source_filter_stage.",
+          "auxiliary_mel_readout.")
 
 
 class ModelSide(nn.Module):
@@ -44,6 +45,8 @@ class ModelSide(nn.Module):
         # stage behaves exactly as before until it has learned them.
         model = self.model
         tables = [model.focus_stage.mark_table] if model.has_focus else []
+        if hasattr(model.frame_stage, "focus_table"):
+            tables.append(model.frame_stage.focus_table)
         tables += [model.text_stage.style_table, model.frame_stage.style_table] if model.has_styles else []
         with torch.no_grad():
             for table in tables:

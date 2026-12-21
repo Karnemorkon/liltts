@@ -174,3 +174,30 @@ def test_attach_generator_with_flow(tmp_path):
     assert loaded.config.flow_head and loaded.config.flow_small
     w, _, _ = synthesize_text(loaded, "Привіт!", "Siren", style="happy", seed=0)
     assert w.size > 0
+
+
+def test_v2_model_side_and_trainer_from_scratch():
+    from trainkit import small_config, synthetic_batch
+    from liltts import cli
+    from liltts.objective import ModelSide
+    from liltts.trainer import Trainer, build_recipe
+
+    cfg = small_config(
+        text_loops=2, prosody_loops=3,
+        style_film=True, has_focus_word=True, prosody_focus=True, acoustic_voices=True,
+    )
+    side = ModelSide(cfg)
+    ordered = dict(side.ordered())
+    assert len(ordered) == len(list(side.parameters()))
+    assert "model.frame_stage.focus_table.weight" in ordered
+    assert not ordered["model.frame_stage.focus_table.weight"].any()
+
+    args = cli.build_parser().parse_args(["train", "--train", "t", "--validation", "v", "--output", "o",
+                                          "--adversarial-from", "100"])
+    trainer = Trainer(cfg, build_recipe(args))
+    batch = synthetic_batch(cfg)
+    metrics = trainer.update(batch)
+    import math
+    assert trainer.step == 1
+    assert all(math.isfinite(float(v)) for v in metrics.values())
+

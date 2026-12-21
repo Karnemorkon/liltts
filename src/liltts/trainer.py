@@ -26,7 +26,8 @@ from .text import FRONTEND_IDENTITY, frontend_fingerprint
 BETAS, EPSILON, WEIGHT_DECAY = (0.8, 0.99), 1e-8, 0.01
 CRITIC_GRADIENT_LIMIT = 10.0
 MODEL_PREFIX = "model."
-VOICE_TABLES = ("model.text_stage.voice_table.weight", "model.frame_stage.voice_table.weight")
+VOICE_TABLES = ("model.text_stage.voice_table.weight", "model.frame_stage.voice_table.weight",
+                "model.acoustic_stage.voice_table.weight")
 # Recipe members that are the flags of the same name, in the order they are recorded.
 RECIPE_FLAGS = ("frames_per_batch", "batch_rows_limit", "learning_rate", "warmup_steps", "rate_half_life",
                 "gradient_limit", "adversarial_from", "adversarial_share", "adversarial_fade_in", "matching_weight",
@@ -409,6 +410,8 @@ def branch(trainer, data, checkpoint, other_data=False, new_voices_from=None):
         tensors = dict(trainer.side.ordered())
         with torch.no_grad():
             for name in VOICE_TABLES:
+                if name not in stored or name not in tensors:
+                    continue
                 former = stored[name].clone()
                 for number in range(len(added)):
                     row = former[old["voice_names"].index(donors[number % len(donors)])] if donors else former.mean(0)

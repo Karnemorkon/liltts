@@ -7,7 +7,7 @@ continuous emotion mixing), explicit and automatic logical stress, and laughter 
 the text. About 16.8 million parameters with the flow-matching head and vocoder (~65 MB); it
 speaks ~30× faster than real time on a CPU (ONNX Runtime) and runs entirely in the browser.
 
-- **Demo** (runs in your browser, nothing is sent anywhere): https://tts.skravchenko.dev
+- **Demo** (runs in your browser, nothing is sent anywhere): [HF Space](https://huggingface.co/spaces/skypro1111/liltts) · https://tts.skravchenko.dev
 - **Model weights:** https://huggingface.co/skypro1111/liltts
 - **Dataset** the tagged voices were trained on: https://huggingface.co/datasets/skypro1111/ukrainian_emotional_dataset
 - **Code:** https://github.com/skypro1111/liltts

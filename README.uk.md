@@ -8,7 +8,7 @@
 та вокодером (~65 МБ); на процесорі говорить у ~30× швидше за реальний час (ONNX Runtime)
 і повністю працює в браузері.
 
-- **Демо** (працює у вашому браузері, текст нікуди не надсилається): https://tts.skravchenko.dev
+- **Демо** (працює у вашому браузері, текст нікуди не надсилається): [HF Space](https://huggingface.co/spaces/skypro1111/liltts) · https://tts.skravchenko.dev
 - **Ваги моделі:** https://huggingface.co/skypro1111/liltts
 - **Датасет**, на якому навчено голоси з тегами: https://huggingface.co/datasets/skypro1111/ukrainian_emotional_dataset
 - **Код:** https://github.com/skypro1111/liltts

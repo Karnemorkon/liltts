@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fast-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install pytest
+        run: python -m pip install --quiet pytest
+
+      - name: Fork checks (19 voices, checksums, patch, attribution, no private paths)
+        run: python -m pytest -q tests/test_fork_19voices.py
+
+      - name: Python syntax
+        run: python -m compileall -q src tests tts_engine.py test_tts_web.py tts_cli.py verify_project.py tools scripts
+
+      - name: Shell syntax
+        run: bash -n scripts/*.sh
+
+      - name: Browser demo tests
+        working-directory: web
+        run: node --test tests/*.test.js

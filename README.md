@@ -1,6 +1,14 @@
 # liltts — 19-voice Ukrainian emotional TTS (fork)
 
-[Українська документація](README.uk.md) · [Upstream liltts README](docs/README.upstream.md)
+[![CI](https://github.com/Karnemorkon/liltts/actions/workflows/ci.yml/badge.svg)](https://github.com/Karnemorkon/liltts/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Karnemorkon/liltts?label=release)](https://github.com/Karnemorkon/liltts/releases)
+[![License: Apache-2.0](https://img.shields.io/badge/code-Apache--2.0-blue)](LICENSE)
+[![Weights: MIT](https://img.shields.io/badge/weights-MIT-green)](THIRD_PARTY_LICENSES.md)
+[![Hugging Face Model](https://img.shields.io/badge/HF%20Model-19%20voices-yellow)](https://huggingface.co/Morkon/liltts-19-voices-emotional-tts)
+[![WASM Demo](https://img.shields.io/badge/WASM%20Demo-live-orange)](https://huggingface.co/spaces/Morkon/liltts-19-voices-emotional-tts-static)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
+
+[Українська документація](README.uk.md) · [Changelog](CHANGELOG.md) · [Upstream liltts README](docs/README.upstream.md)
 
 This is **[Karnemorkon/liltts](https://github.com/Karnemorkon/liltts)**, a fork of
 [skypro1111/liltts](https://github.com/skypro1111/liltts) at commit

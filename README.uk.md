@@ -1,6 +1,14 @@
 # liltts 19-voice emotional TTS (Ukrainian) — `liltts` рецепт v2
 
-[English](README.md) · [Вихідний README liltts](docs/README.upstream.uk.md)
+[![CI](https://github.com/Karnemorkon/liltts/actions/workflows/ci.yml/badge.svg)](https://github.com/Karnemorkon/liltts/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Karnemorkon/liltts?label=release)](https://github.com/Karnemorkon/liltts/releases)
+[![Ліцензія коду: Apache-2.0](https://img.shields.io/badge/код-Apache--2.0-blue)](LICENSE)
+[![Ліцензія ваг: MIT](https://img.shields.io/badge/ваги-MIT-green)](THIRD_PARTY_LICENSES.md)
+[![HF Model](https://img.shields.io/badge/HF%20Model-19%20голосів-yellow)](https://huggingface.co/Morkon/liltts-19-voices-emotional-tts)
+[![WASM-демо](https://img.shields.io/badge/WASM--демо-online-orange)](https://huggingface.co/spaces/Morkon/liltts-19-voices-emotional-tts-static)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
+
+[English](README.md) · [Історія змін](CHANGELOG.md) · [Вихідний README liltts](docs/README.upstream.uk.md)
 
 Це репозиторій-форк **[Karnemorkon/liltts](https://github.com/Karnemorkon/liltts)** від [skypro1111/liltts](https://github.com/skypro1111/liltts) (пінований коміт `d8733ce1f804728e520334f62e468b21a3ba8883`): ядро `src/liltts` лишилося незмінним, а додано повний відтворюваний пайплайн 19-голосної української емоційної моделі — від підготовки даних і GAN-донавчання з `--resume` до ONNX-експорту, Gradio-інтерфейсу та статичного WASM-демо.
 

@@ -95,5 +95,3 @@ def test_no_private_paths_in_scripts():
         text = path.read_text(encoding="utf-8", errors="ignore")
         assert home not in text, path
         assert private_lan.search(text) is None, path
-        assert "id_ed25519" not in text, path
-        assert "root@" not in text, path

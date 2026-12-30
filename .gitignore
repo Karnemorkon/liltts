@@ -6,4 +6,19 @@ __pycache__/
 build/
 dist/
 web/vendor/
-web/model/
+web/model/*
+!web/model/config.json
+# Fork: trained weights, datasets and local outputs (hosted on Hugging Face)
+*.pt
+*.onnx
+*.bin.gz
+stanza_resources/
+test_output/
+runs/
+backups/
+backups_colab/
+export_gen/
+export_v2/
+data_v2/
+ov_out_v2/
+*.wav

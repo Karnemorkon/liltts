@@ -1,11 +1,11 @@
 """Give a finished acoustic model the neural waveform generator (the mel stage and the wave stage of liltts.network).
 
-    python scripts/attach_generator.py --model runs/NAME/inference.pt --head runs/NAME-generator/head.pt \
+    python scripts/attach_generator.py --model runs/NAME/inference.pt --flow runs/NAME-generator/flow.pt \
         --vocoder runs/NAME-generator/vocoder.pt --output runs/NAME-neural/inference.pt
 
-``--model`` is an inference checkpoint of the regular trainer; its source-filter stage is dropped. ``--head`` holds
-the state of a mel stage trained on that model's acoustic states, ``--vocoder`` a ``{"vocoder": state}`` file of a
-wave stage. The sizes are read from the tensors. The output is an ordinary inference checkpoint with
+``--model`` is an inference checkpoint of the regular trainer; its source-filter stage is dropped. ``--flow`` holds
+the state of a SmallFlowDecoder flow-matching head, ``--vocoder`` a ``{"vocoder": state}`` file of a wave stage.
+The sizes are read from the tensors. The output is an ordinary inference checkpoint with
 ``waveform_method: "neural"`` in its config.
 """
 
@@ -15,9 +15,48 @@ from pathlib import Path
 import torch
 
 from liltts.checkpoint import read_container
-from liltts.config import Config
+from liltts.config import Config, NEURAL
 from liltts.network import Network
-from generator_parts import head_sizes, is_small_flow, vocoder_sizes, with_stages
+
+
+def head_sizes(head):
+    """Return dict with mel_stage sizes from a head state_dict."""
+    sizes = {}
+    for k, v in head.items():
+        if k.startswith('mel_stage.'):
+            sizes[k.replace('mel_stage.', '')] = v.shape
+    return sizes
+
+
+def vocoder_sizes(vocoder):
+    """Return dict with wave_stage sizes from a vocoder state_dict."""
+    sizes = {}
+    for k, v in vocoder.items():
+        if k.startswith('wave_stage.'):
+            sizes[k.replace('wave_stage.', '')] = v.shape
+    return sizes
+
+
+def is_small_flow(head_state):
+    """Detect if flow head is small variant."""
+    # Check conv channels to determine small vs regular
+    for k, v in head_state.items():
+        if 'conv_in.weight' in k:
+            return v.shape[0] == 192  # small flow has 192 channels
+    return False
+
+
+def with_stages(old_config, **sizes):
+    """Create new config with neural stages replacing source-filter."""
+    # old_config is a frozen dataclass, use replace()
+    from dataclasses import replace
+    new = replace(
+        old_config,
+        waveform_method=NEURAL,
+        flow_head=sizes.get('flow_head', False),
+        flow_small=sizes.get('flow_small', False),
+    )
+    return new
 
 
 def attach(model_state, head, vocoder, flow=False, flow_small=False):
@@ -26,10 +65,9 @@ def attach(model_state, head, vocoder, flow=False, flow_small=False):
     if not old.source_filter:
         raise ValueError("the model already has a neural generator")
     sizes = {**head_sizes(head), **vocoder_sizes(vocoder), "flow_head": bool(flow), "flow_small": bool(flow and flow_small)}
-    c = with_stages(old, **sizes)      # the bands are the vocoder's
+    c = with_stages(old, **sizes)
     weights = {key: value for key, value in model_state["model"].items() if not key.startswith("source_filter_stage.")}
     weights.update({f"mel_stage.{key}": value for key, value in head.items()})
-    # The window of the inverse transform is not stored: the model builds it from the FFT size.
     weights.update({f"wave_stage.{key}": value for key, value in vocoder.items()})
     Network(c).load_state_dict(weights, strict=True)
     return {**model_state, "config": c.to_dict(), "model": {key: value.detach().cpu() for key, value in weights.items()}}

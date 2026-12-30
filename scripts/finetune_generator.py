@@ -18,6 +18,7 @@ Needs the vocos package (pip install -e '.[vocoder]').
 Every --checkpoint-every steps: last.pt, head.pt and vocoder.pt (what scripts/attach_generator.py reads), the held-out mel
 distance and clips-NNNNNN/ with one sentence under several tags.
 """
+# [LILTTS_RESUME_PATCH_V3]
 import argparse, json, math, time
 from pathlib import Path
 import torch, torch.nn as nn
@@ -127,6 +128,11 @@ def main():
     parser.add_argument("--steps", type=int, default=30000); parser.add_argument("--disc-warmup", type=int, default=2000)
     parser.add_argument("--lr", type=float, default=2e-4); parser.add_argument("--head-weight", type=float, default=5.0)
     parser.add_argument("--checkpoint-every", type=int, default=5000)
+    parser.add_argument("--resume", default="", help="full-state resume.pt to continue from (vocoder, critics, optimizers, sampler, RNG, step)")
+    parser.add_argument("--resume-every", type=int, default=250, help="queue full resume snapshot every N steps (0 disables step trigger)")
+    parser.add_argument("--resume-seconds", type=float, default=900.0, help="also queue snapshot if this many seconds passed since last one (0 disables)")
+    parser.add_argument("--resume-drive-dir", default="/content/drive/MyDrive/holos-rvc-backups/generator_v2/gan_resume")
+    parser.add_argument("--resume-backup-dir", default="/content/backups/gan_resume")
     parser.add_argument("--batch-frames", type=int, default=6000)
     parser.add_argument("--max-batch", type=int, default=16)
     parser.add_argument("--eval-limit", type=int, default=0)
@@ -226,7 +232,8 @@ def main():
             head.train()
         vocoder.train()
 
-    print(json.dumps({"step": 0, "held_out_mel": held_out()}), flush=True)
+    if not (args.resume and Path(args.resume).is_file()):
+        print(json.dumps({"step": 0, "held_out_mel": held_out()}), flush=True)
     data = SpeechDataset(args.data / "annotations" / "train.jsonl", c, **options)
     data.warm_up(range(len(data)), threads=16)
     sampler = LengthGroupedSampler(data.frames, args.batch_frames, args.max_batch, 7)
@@ -236,9 +243,134 @@ def main():
         cached = cache_states(states, model, data, assemble, device, args.batch_frames, args.max_batch)
         probe = LengthGroupedSampler(data.frames, args.batch_frames, args.max_batch, 2)
         print(json.dumps({"cached_states": len(cached), **compare(states, model, cached, data, assemble, [next(probe) for _ in range(8)], device)}), flush=True)
+    import os, queue, threading
+    start_step = 1
+    last_resume_save = [time.time()]
+    last_queued_step = [-1]
+    _save_queue = queue.Queue(maxsize=1)
+
+    def _opt_cpu(opt):
+        sd = opt.state_dict()
+        return {
+            "state": {
+                k: {kk: (vv.detach().cpu() if torch.is_tensor(vv) else vv) for kk, vv in v.items()}
+                for k, v in sd["state"].items()
+            },
+            "param_groups": sd["param_groups"],
+        }
+
+    def _write_atomic(obj, final_path):
+        final_path = Path(final_path)
+        tmp_path = final_path.parent / f".{final_path.name}.{os.getpid()}.tmp"
+        torch.save(obj, tmp_path)
+        os.replace(tmp_path, final_path)
+
+    def _update_hardlink(src_path, link_dir):
+        link_dir = Path(link_dir)
+        link_dir.mkdir(parents=True, exist_ok=True)
+        dst = link_dir / "resume.pt"
+        tmp_link = link_dir / f".resume.pt.{os.getpid()}.tmp"
+        if tmp_link.exists():
+            tmp_link.unlink()
+        os.link(src_path, tmp_link)
+        os.replace(tmp_link, dst)
+
+    def _writer_worker():
+        while True:
+            item = _save_queue.get()
+            try:
+                if item is None:
+                    return
+                step_num, payload, voc_payload = item
+                t0 = time.time()
+                out_resume = Path(args.output) / "resume.pt"
+                _write_atomic(payload, out_resume)
+                _write_atomic(voc_payload, Path(args.output) / "vocoder.pt")
+                bdir = (args.resume_backup_dir or "").strip()
+                if bdir:
+                    _update_hardlink(out_resume, bdir)
+                t_local = time.time() - t0
+                ddir = (args.resume_drive_dir or "").strip()
+                if ddir and os.path.isdir("/content/drive/MyDrive"):
+                    try:
+                        Path(ddir).mkdir(parents=True, exist_ok=True)
+                        import shutil
+                        for src_p, dst_name in ((out_resume, "resume.pt"), (Path(args.output) / "vocoder.pt", "vocoder_latest.pt")):
+                            dst_tmp = Path(ddir) / f"{dst_name}.{os.getpid()}.tmp"
+                            shutil.copyfile(src_p, dst_tmp)
+                            os.replace(dst_tmp, Path(ddir) / dst_name)
+                    except Exception as exc:
+                        print(json.dumps({"resume_drive_error": str(exc)[:300]}), flush=True)
+                print(json.dumps({"resume_saved_step": int(step_num), "write_seconds": round(t_local, 2)}), flush=True)
+            except Exception as exc:
+                print(json.dumps({"resume_save_error": str(exc)[:300]}), flush=True)
+            finally:
+                _save_queue.task_done()
+
+    _writer_thread = threading.Thread(target=_writer_worker, name="resume-writer", daemon=True)
+    _writer_thread.start()
+
+    def save_resume_state(step_num):
+        if step_num <= last_queued_step[0]:
+            return
+        last_queued_step[0] = step_num
+        t0 = time.time()
+        voc_cpu = {k: v.detach().cpu() for k, v in vocoder.state_dict().items()}
+        payload = {
+            "format_version": 1,
+            "step": int(step_num),
+            "vocoder": voc_cpu,
+            "periods": {k: v.detach().cpu() for k, v in periods.state_dict().items()},
+            "resolutions": {k: v.detach().cpu() for k, v in resolutions.state_dict().items()},
+            "optimizer": _opt_cpu(optimizer),
+            "critic_optimizer": _opt_cpu(critic_optimizer),
+            "sampler": sampler.state(),
+            "chooser": chooser.get_state(),
+            "torch_rng": torch.get_rng_state(),
+            "cuda_rng": [t.cpu() for t in torch.cuda.get_rng_state_all()] if torch.cuda.is_available() else None,
+            "vocoder_kind": args.vocoder,
+            "saved_at": time.time(),
+        }
+        voc_payload = {"vocoder": dict(voc_cpu), "step": int(step_num)}
+        last_resume_save[0] = t0
+        snap_seconds = time.time() - t0
+        while True:
+            try:
+                _save_queue.put_nowait((int(step_num), payload, voc_payload))
+                break
+            except queue.Full:
+                try:
+                    _save_queue.get_nowait()
+                    _save_queue.task_done()
+                except queue.Empty:
+                    pass
+        print(json.dumps({"resume_queued_step": int(step_num), "snapshot_cpu_seconds": round(snap_seconds, 2)}), flush=True)
+
+    if args.resume and Path(args.resume).is_file():
+        rstate = torch.load(args.resume, map_location="cpu", weights_only=True)
+        vocoder.load_state_dict(rstate["vocoder"])
+        periods.load_state_dict(rstate["periods"])
+        resolutions.load_state_dict(rstate["resolutions"])
+        optimizer.load_state_dict(rstate["optimizer"])
+        critic_optimizer.load_state_dict(rstate["critic_optimizer"])
+        sampler.restore(rstate["sampler"])
+        chooser.set_state(rstate["chooser"])
+        _rng_cpu = rstate.get("torch_rng")
+        _rng_cuda = rstate.get("cuda_rng")
+        start_step = int(rstate["step"]) + 1
+        del rstate
+        print(json.dumps({"resumed_from_step": start_step - 1, "next_step": start_step}), flush=True)
+        if _rng_cpu is not None:
+            torch.set_rng_state(_rng_cpu)
+        if _rng_cuda is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(_rng_cuda)
+        del _rng_cpu, _rng_cuda
+    elif args.resume:
+        print(json.dumps({"resume_warning": f"file not found: {args.resume}; starting from step 1"}), flush=True)
+
     use_bf16 = bool(args.bf16 and str(device).startswith("cuda"))
     started, running = time.time(), {}
-    for step in range(1, args.steps + 1):
+    for step in range(start_step, args.steps + 1):
         rate = args.lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * step / args.steps)))
         for group in optimizer.param_groups + critic_optimizer.param_groups:
             group["lr"] = rate
@@ -258,8 +390,8 @@ def main():
             with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
                 predicted = head(acoustic, prosody, mask).float()
         piece, real = crops(predicted, batch["waveform"], batch["frames_per_row"], chooser)
-        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
-            fake = vocoder.waveforms(piece, slice(CONTEXT, CONTEXT + SEGMENT)).float()
+        with torch.amp.autocast("cuda", enabled=False):
+            fake = vocoder.waveforms(piece.float(), slice(CONTEXT, CONTEXT + SEGMENT)).float()
         # discriminators
         real_p, fake_p, _, _ = periods(y=real, y_hat=fake.detach())
         real_r, fake_r, _, _ = resolutions(y=real, y_hat=fake.detach())
@@ -297,7 +429,7 @@ def main():
         for key, value in terms.items():
             running[key] = value if key not in running else 0.98 * running[key] + 0.02 * value
         if step % 250 == 0:
-            print(json.dumps({"step": step, **{k: round(v, 4) for k, v in running.items()}, "steps_per_second": round(step / (time.time() - started), 2)}), flush=True)
+            print(json.dumps({"step": step, **{k: round(v, 4) for k, v in running.items()}, "steps_per_second": round((step - start_step + 1) / max(1e-6, time.time() - started), 2)}), flush=True)
         if step % args.checkpoint_every == 0 or step == args.steps:
             torch.save({"head": head.state_dict(), "vocoder": vocoder.state_dict(), "step": step, "vocoder_kind": args.vocoder,
                         "head_width": args.head_width, "head_layers": args.head_layers}, args.output / "last.pt")
@@ -305,6 +437,15 @@ def main():
             torch.save({"vocoder": {k: v.detach().cpu() for k, v in vocoder.state_dict().items()}, "step": step}, args.output / "vocoder.pt")
             print(json.dumps({"step": step, "held_out_mel": held_out()}), flush=True)
             render(args.output / f"clips-{step:06d}")
+        now_ts = time.time()
+        due_steps = bool(args.resume_every and args.resume_every > 0 and step % args.resume_every == 0)
+        due_time = bool(args.resume_seconds and args.resume_seconds > 0 and (now_ts - last_resume_save[0]) >= args.resume_seconds)
+        if due_steps or due_time:
+            save_resume_state(step)
+    save_resume_state(args.steps)
+    _save_queue.join()
+    _save_queue.put(None)
+    _writer_thread.join(timeout=60)
     print("done", flush=True)
 
 

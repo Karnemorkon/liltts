@@ -24,7 +24,22 @@ const SPEED_OUT_OF_RANGE = "Темп у тегу [speed=…] має бути в�
 // real model takes up memory.
 const TINY_MODEL = "CAg6NwoQCgF4EgF5IghJZGVudGl0eRIBZ1oPCgF4EgoKCAgBEgQKAggBYg8KAXkSCgoICAESBAoCCAFCAhAR";
 
-importScripts(RUNTIME_FOLDER + "ort.wasm.min.js", "uk-frontend.js?v=2");
+const SIGN_TOKEN = new URLSearchParams(self.location.search).get("__sign") || "";
+
+function withSign(u) {
+  if (!SIGN_TOKEN) return u;
+  try {
+    const url = new URL(u, self.location.href);
+    if (url.origin === self.location.origin && !url.searchParams.has("__sign")) {
+      url.searchParams.set("__sign", SIGN_TOKEN);
+    }
+    return url.href;
+  } catch (error) {
+    return u;
+  }
+}
+
+importScripts(withSign(RUNTIME_FOLDER + "ort.wasm.min.js"), withSign("uk-frontend.js?v=2"));
 
 let config = null;
 let session = null;
@@ -51,6 +66,7 @@ function progress(key, received, total) {
 function countRuntimeDownload() {
   const plainFetch = self.fetch;
   self.fetch = async function (...request) {
+    if (SIGN_TOKEN && typeof request[0] === "string") request[0] = withSign(request[0]);
     const response = await plainFetch.apply(self, request);
     try {
       const target = request[0];
@@ -80,7 +96,12 @@ function threadCount() {
 }
 
 async function startRuntime() {
-  ort.env.wasm.wasmPaths = RUNTIME_FOLDER;
+  ort.env.wasm.wasmPaths = SIGN_TOKEN
+    ? {
+        mjs: withSign(RUNTIME_FOLDER + "ort-wasm-simd-threaded.mjs"),
+        wasm: withSign(RUNTIME_FOLDER + "ort-wasm-simd-threaded.wasm"),
+      }
+    : RUNTIME_FOLDER;
   ort.env.wasm.numThreads = threadCount();
   countRuntimeDownload();
   const tiny = Uint8Array.from(atob(TINY_MODEL), (char) => char.charCodeAt(0));
@@ -130,7 +151,7 @@ async function modelFile(name, key, expected) {
   } catch (error) {
     cache = null;                                         // no cache storage here (insecure context, private mode)
   }
-  const response = await fetch(address);
+  const response = await fetch(withSign(address));
   if (!response.ok) throw new Error(`${address}: ${response.status}`);
   const bytes = await readBody(response, expected, report);
   if (cache) {
@@ -152,7 +173,7 @@ async function unpack(gzipped) {
 // before the model is in memory: the other order ran out of memory on phones.
 async function load() {
   const started = performance.now();
-  const answer = await fetch("model/config.json", { cache: "no-store" });
+  const answer = await fetch(withSign("model/config.json"), { cache: "no-store" });
   if (!answer.ok) throw new Error(`немає model/config.json (${answer.status}): спершу зробіть вебекспорт моделі`);
   config = await answer.json();
   const sizes = config.files || {};

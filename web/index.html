@@ -312,7 +312,8 @@ code { padding: 0.1em 0.36em; border-radius: 4px; background: var(--surface); bo
       <span>Виділіть слова в тексті, виберіть темп (1 — без змін, менше — повільніше) і натисніть «Вставити тег»: довкола них з'явиться <code>[speed=0.7]…[/speed]</code>. Без виділення тег вставиться порожнім на місці курсора.</span>
     </div>
     <div class="row" id="examples" role="group" aria-label="Приклади"><span>Приклади</span></div>
-    <div class="row" id="voices" role="group" aria-label="Голос" hidden><span>Голос</span></div>
+    <div class="row" id="voices" role="group" aria-label="Голос" hidden><span>Голос (19 голосів)</span></div>
+    <p id="voice-desc" hidden style="margin:0.35rem 0 0;font-size:0.85rem;color:var(--muted);"></p>
     <div class="row" id="styles" role="group" aria-label="Емоція"><span>Емоція</span></div>
     <div class="mix-bar" id="mix-bar" hidden>
       <button type="button" id="mix-toggle" aria-expanded="false" aria-controls="mix-panel">мікс емоцій</button>
@@ -372,8 +373,9 @@ code { padding: 0.1em 0.36em; border-radius: 4px; background: var(--surface); bo
     <p>Наголос ставиться за словником. У словах, що пишуться однаково, а наголошуються по-різному (<code>за́мок</code> і <code>замо́к</code>), він може бути хибним — тоді поставте його самі кнопкою «´ наголос». Числа, дати й скорочення модель читає сама.</p>
     <p>«Сила емоції» — наскільки виразно вона звучить: 1 — як у записах голосу, менше — стриманіше, більше — виразніше (у v2 емоції залишаються чистими аж до 1,5–2,0).</p>
     <p id="laugh-note">Сміх пишеться просто в тексті: <code>ха-ха-ха</code> — сміх уголос, <code>хе-хе</code> — тихий смішок, <code>х-х</code> — видих без голосу. Найкраще він звучить з емоцією «сміх».</p>
-    <p>Модель невелика і навчена на синтетичних записах, тож може помилятися в рідкісних словах та іменах.</p>
-    <p>Це liltts — відкритий код під ліцензією Apache 2.0: <a href="https://github.com/skypro1111/liltts" rel="noopener">github.com/skypro1111/liltts</a>.</p>
+    <p>Модель невелика: два базові голоси (Siren, Boyd) походять із датасету автора liltts, а 17 тембрів отримано перенесенням тембру OpenVoice V2 на емоційні рендери цих двох голосів. Модель може помилятися в рідкісних словах та іменах, а наголоси омонімів у браузері визначаються за словником (перше словникове значення).</p>
+    <p><b>Ця похідна модель (19 голосів):</b> <a href="https://huggingface.co/Morkon/liltts-19-voices-emotional-tts" target="_blank" rel="noopener">Morkon/liltts-19-voices-emotional-tts</a> (ваги MIT / похідна від liltts). Записи Siren/Boyd і тексти фраз: <a href="https://huggingface.co/datasets/skypro1111/ukrainian_emotional_dataset" target="_blank" rel="noopener">Ukrainian Emotional Dataset (skypro1111/ukrainian_emotional_dataset)</a> автора skypro1111 — ліцензія <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (змінено: донавчання моделі, перенесення тембру OpenVoice V2, експорт ONNX). Вихідні записи для референсів тембру 17 нових голосів: <a href="https://commonvoice.mozilla.org/" target="_blank" rel="noopener">Mozilla Common Voice 27.0 — Ukrainian</a> (CC0-1.0, змінено: очищення ffmpeg, клонування голосів у HolosTTS holos-tts-core 0.9.2 для референсів тембру, OpenVoice V2 — MIT). Детальніше: <a href="https://huggingface.co/spaces/Morkon/liltts-19-voices-emotional-tts-static/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener">THIRD_PARTY_LICENSES.md</a>.</p>
+    <p>Це liltts v2 — відкритий код під ліцензією Apache 2.0: <a href="https://huggingface.co/skypro1111/liltts" target="_blank" rel="noopener">Модель (HF)</a> · <a href="https://huggingface.co/datasets/skypro1111/ukrainian_emotional_dataset" target="_blank" rel="noopener">Датасет (HF)</a> · <a href="https://github.com/skypro1111/liltts" target="_blank" rel="noopener">Код (GitHub)</a> · <a href="https://tts.skravchenko.dev/" target="_blank" rel="noopener">tts.skravchenko.dev</a> (багатопотокове WASM-демо). Інші проєкти: <a href="https://normalize.skravchenko.dev/" target="_blank" rel="noopener">normalize.skravchenko.dev</a> та <a href="https://stressor.skravchenko.dev/" target="_blank" rel="noopener">stressor.skravchenko.dev</a>.</p>
   </footer>
 </main>
 
@@ -412,7 +414,27 @@ const MIX_PRESETS = [
   ["іронічний сум", { sarcastic: 0.8, sad: 0.5 }, 1.3],
   ["спокійна радість", { happy: 0.9, excited: -0.5 }, 1.2],
 ];
-const VOICES = [["Siren", "жіночий", false], ["Boyd", "чоловічий", true]];      // the model's name, the label, is it a male voice; in the order shown
+const VOICES = [
+  ["Siren", "Siren", false, "базовий жіночий майстер-голос (liltts, CC BY 4.0)"],
+  ["Boyd", "Boyd", true, "базовий чоловічий майстер-голос (liltts, CC BY 4.0)"],
+  ["alt", "alt", false, "жіночий альт — глибокий, владний, стриманий (~157 Гц, майстер Siren)"],
+  ["mezzo_warm", "mezzo_warm", false, "жіноче мецо-сопрано — теплий, фактурний, оповідачка/мати (~194 Гц, майстер Siren)"],
+  ["mezzo_sharp", "mezzo_sharp", false, "жіноче мецо-сопрано — чіткий, рішучий, героїня/детективка (~170 Гц, майстер Siren)"],
+  ["soprano_bright", "soprano_bright", false, "жіноче сопрано — яскравий, дзвінкий, жвавий (~205 Гц, майстер Siren)"],
+  ["bass_deep", "bass_deep", true, "чоловічий бас — глибокий, владний, резонансний (~113 Гц, майстер Boyd)"],
+  ["tenor_drama", "tenor_drama", true, "чоловічий тенор — напружений, драматичний (~163 Гц, майстер Boyd)"],
+  ["tenor_bright", "tenor_bright", true, "чоловічий тенор — яскравий, дзвінкий, жвавий (~134 Гц, майстер Boyd)"],
+  ["girl", "girl", false, "дівчинка (9–11 років), дзвінка (~231 Гц, майстер Siren)"],
+  ["boy", "boy", true, "хлопчик (9–11 років), живий (~226 Гц, майстер Boyd)"],
+  ["child_young", "child_young", false, "дитячий молодший (7–9 р.), жіночий (~214 Гц, майстер Siren)"],
+  ["child_older", "child_older", true, "дитячий старший (11–13 р.), чоловічий (~184 Гц, майстер Boyd)"],
+  ["female_young", "female_young", false, "жіночий молодий (20–28 р.) (~173 Гц, майстер Siren)"],
+  ["female_mature", "female_mature", false, "жіночий зрілий (38–50 р.) (~174 Гц, майстер Siren)"],
+  ["female_old", "female_old", false, "жіночий старший (60–75 р.) (~162 Гц, майстер Siren)"],
+  ["male_young", "male_young", true, "чоловічий молодий (22–28 р.) (~111 Гц, майстер Boyd)"],
+  ["male_mature", "male_mature", true, "чоловічий зрілий (35–48 р.) (~130 Гц, майстер Boyd)"],
+  ["male_old", "male_old", true, "чоловічий старший (60–72 р.) (~109 Гц, майстер Boyd)"],
+];      // the model's name, button label, is it a male voice, description; in the model's order
 const STAGES = [["engine", "Рушій моделі"], ["model", "Модель"], ["start", "Запуск моделі"], ["dictionary", "Словник наголосів"]];
 const ACUTE = "́";
 
@@ -813,18 +835,30 @@ function onReady(message) {
   const known = VOICES.filter(([name]) => names.includes(name));
   voiceId = known.length ? names.indexOf(known[0][0]) : 0;
   maleVoice = known.length ? known[0][2] : false;
-  at("voices").hidden = known.length !== 2;
-  const voiceButtons = known.map(([name, label, male]) => pill(label, () => {
-    voiceId = names.indexOf(name);
-    maleVoice = male;
-    // An example that stands in the text area as it was given follows the voice: "чекала" becomes "чекав".
-    const shown = EXAMPLES.find((entry) => entry[3] && (text.value === entry[1] || text.value === entry[3]));
-    if (shown) text.value = exampleText(shown);
-    press(voiceButtons, voiceButtons[known.findIndex(([other]) => other === name)]);
-  }));
+  at("voices").hidden = known.length === 0;
+  const voiceDesc = at("voice-desc");
+  if (voiceDesc) voiceDesc.hidden = known.length === 0;
+  const showVoiceDesc = (entry) => {
+    if (voiceDesc && entry) voiceDesc.textContent = `${entry[0]} (${entry[2] ? "чоловічий" : "жіночий"}) — ${entry[3]}${(entry[0] === "Siren" || entry[0] === "Boyd") ? "." : " · тембр перенесено через OpenVoice V2."}`;
+  };
+  const voiceButtons = known.map(([name, label, male, desc]) => {
+    const button = pill(label, () => {
+      voiceId = names.indexOf(name);
+      maleVoice = male;
+      // An example that stands in the text area as it was given follows the voice: "чекала" becomes "чекав".
+      const shown = EXAMPLES.find((entry) => entry[3] && (text.value === entry[1] || text.value === entry[3]));
+      if (shown) text.value = exampleText(shown);
+      const idx = known.findIndex(([other]) => other === name);
+      press(voiceButtons, voiceButtons[idx]);
+      showVoiceDesc(known[idx]);
+    });
+    button.title = `${name} — ${desc}`;
+    return button;
+  });
   for (const button of voiceButtons) at("voices").append(button);
   press(voiceButtons, voiceButtons[0]);
-  if (known.length === 2) at("f-voices").textContent = "для кожного з двох голосів";
+  if (known.length > 0) showVoiceDesc(known[0]);
+  if (known.length > 0) at("f-voices").textContent = `для ${known.length} голосів`;
 
   const tags = message.styles || [];
   tags.forEach((tag, place) => styleIds.set(tag, place + 1));
@@ -862,8 +896,20 @@ function onError(message) {
   show(message.plain ? message.message : "Щось пішло не так: " + message.message);
 }
 
+const signToken = new URLSearchParams(location.search).get("__sign") || "";
+function withSign(u) {
+  if (!signToken) return u;
+  try {
+    const url = new URL(u, location.href);
+    if (url.origin === location.origin && !url.searchParams.has("__sign")) url.searchParams.set("__sign", signToken);
+    return url.href;
+  } catch (error) {
+    return u;
+  }
+}
+
 const threads = new URLSearchParams(location.search).get("threads");
-const worker = new Worker("worker.js?v=4" + (threads ? "&threads=" + Number(threads) : ""));
+const worker = new Worker(withSign("worker.js?v=4" + (threads ? "&threads=" + Number(threads) : "")));
 worker.onmessage = (event) => {
   const message = event.data;
   if (message.type === "stage") updateStage(message);

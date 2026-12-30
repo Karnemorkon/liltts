@@ -16,12 +16,15 @@ const SCRIPT = scripts.at(-1)[2];
 const ELEMENT_MEMBERS = new Set([
   "append", "setAttribute", "getAttribute", "dataset", "style", "hidden", "disabled", "value", "textContent", "className",
   "innerHTML", "insertAdjacentHTML", "querySelector", "querySelectorAll", "firstElementChild", "addEventListener",
-  "focus", "pause", "play", "click",
+  "focus", "pause", "play", "click", "title",
 ]);
 const TEXT_RANGE_MEMBERS = new Set(["setRangeText", "selectionStart", "selectionEnd"]);     // the text area only
 
 const PRODUCTION_STYLES = ["excited", "angry", "happy", "annoyed", "sad", "surprised", "thoughtful", "curious", "whispers",
                            "shouting", "sarcastic", "laughing"];
+const FORK_VOICES = ["Siren", "Boyd", "alt", "mezzo_warm", "mezzo_sharp", "soprano_bright", "bass_deep", "tenor_drama",
+                     "tenor_bright", "girl", "boy", "child_young", "child_older", "female_young", "female_mature",
+                     "female_old", "male_young", "male_mature", "male_old"];
 const EXAMPLE_3 = "Ура, нам нарешті погодили відпустку! Пакуй валізи, завтра їдемо до мо́ря.";
 
 function openPage({ query = "", sound = true, player: playerOptions = {} } = {}) {
@@ -133,8 +136,8 @@ function openPage({ query = "", sound = true, player: playerOptions = {} } = {})
       },
       createElement: (tag) => element(tag).proxy,
     },
-    Worker, URLSearchParams, console, Blob, livePlayer,
-    location: { search: query },
+    Worker, URL, URLSearchParams, console, Blob, livePlayer,
+    location: { search: query, href: "https://demo.test/tts/" },
     performance: { now: () => page.clock },
     setInterval(action, delay) { page.intervals.push({ action, delay }); return page.intervals.length; },
     clearInterval(id) { page.cleared.push(id); },
@@ -157,7 +160,7 @@ function openPage({ query = "", sound = true, player: playerOptions = {} } = {})
     button: (id, label) => buttons(id).find((button) => button.textContent === label),
     receive: (message) => page.worker.onmessage({ data: message }),
     ready(changes = {}) {
-      page.receive({ type: "ready", styles: PRODUCTION_STYLES, voices: ["Siren", "Boyd"], sampleRate: 24000, parameters: 14002604,
+      page.receive({ type: "ready", styles: PRODUCTION_STYLES, voices: FORK_VOICES, sampleRate: 24000, parameters: 14002604,
                      files: { "model.onnx": 60610341, "stress.bin.gz": 5361402 }, step: 208000, loadTime: 12345.6, threads: 4, ...changes });
     },
     speak() {
@@ -236,27 +239,30 @@ test("before the model is ready an example sets its text and no style", () => {
   assert.equal(page.speak(), undefined);
 });
 
-test("two voices: each button sends the place of its name in the model", () => {
+test("nineteen voices: each button sends the place of its name in the model", () => {
   const page = openPage();
   page.ready();
   page.get("text").value = "Привіт";
   page.get("text").oninput();
   assert.equal(page.get("voices").hidden, false);
-  assert.deepEqual(page.buttons("voices").map((button) => button.textContent), ["жіночий", "чоловічий"]);
-  assert.deepEqual(page.pressed("voices"), ["жіночий"]);
-  assert.equal(page.get("f-voices").textContent, "для кожного з двох голосів");
+  assert.deepEqual(page.buttons("voices").map((button) => button.textContent), FORK_VOICES);
+  assert.deepEqual(page.pressed("voices"), ["Siren"]);
+  assert.equal(page.get("f-voices").textContent, "для 19 голосів");
+  assert.match(page.get("voice-desc").textContent, /Siren.*базовий жіночий/);
   assert.equal(page.speak().voice, 0);
   page.receive({ type: "error", id: 1, message: "x" });
 
-  page.button("voices", "жіночий").click();
+  page.button("voices", "Siren").click();
   assert.equal(page.speak().voice, 0);
-  assert.deepEqual(page.pressed("voices"), ["жіночий"]);
+  assert.deepEqual(page.pressed("voices"), ["Siren"]);
   page.receive({ type: "error", id: 2, message: "x" });
 
-  page.button("voices", "чоловічий").click();
-  assert.equal(page.speak().voice, 1);
-  assert.deepEqual(page.pressed("voices"), ["чоловічий"]);
-  assert.deepEqual(page.buttons("voices").map((button) => button.attributes["aria-pressed"]), ["false", "true"]);
+  page.button("voices", "male_old").click();
+  assert.equal(page.speak().voice, 18);
+  assert.deepEqual(page.pressed("voices"), ["male_old"]);
+  assert.match(page.get("voice-desc").textContent, /male_old.*OpenVoice V2/);
+  assert.deepEqual(page.buttons("voices").map((button) => button.attributes["aria-pressed"]),
+                   [...Array(18).fill("false"), "true"]);
 });
 
 test("the voices in another order, one known voice, no known voice", () => {
@@ -268,19 +274,21 @@ test("the voices in another order, one known voice, no known voice", () => {
   };
 
   let page = openPage();
-  page.ready({ voices: ["Boyd", "Siren"] });
-  assert.deepEqual(page.buttons("voices").map((button) => button.textContent), ["жіночий", "чоловічий"]);
-  assert.deepEqual(page.pressed("voices"), ["жіночий"]);
-  assert.equal(sent(page), 1);
-  page.button("voices", "чоловічий").click();
-  assert.equal(sent(page), 0);
-  page.button("voices", "жіночий").click();
-  assert.equal(sent(page), 1);
+  const reversed = [...FORK_VOICES].reverse();
+  page.ready({ voices: reversed });
+  assert.deepEqual(page.buttons("voices").map((button) => button.textContent), FORK_VOICES);
+  assert.deepEqual(page.pressed("voices"), ["Siren"]);
+  assert.equal(sent(page), 18);
+  page.button("voices", "Boyd").click();
+  assert.equal(sent(page), 17);
+  page.button("voices", "Siren").click();
+  assert.equal(sent(page), 18);
 
   page = openPage();
   page.ready({ voices: ["Alice", "Bill", "Daniel", "Mark", "Matilda", "Siren"] });
-  assert.equal(page.get("voices").hidden, true);
-  assert.equal(page.get("f-voices").textContent, "для одного голосу");
+  assert.equal(page.get("voices").hidden, false, "the fork shows any known voice");
+  assert.deepEqual(page.buttons("voices").map((button) => button.textContent), ["Siren"]);
+  assert.equal(page.get("f-voices").textContent, "для 1 голосів");
   assert.equal(sent(page), 5);
   assert.equal(sent(page), 5);
 
@@ -622,18 +630,18 @@ test("the examples speak of themselves as the chosen voice would", () => {
   page.ready();
   page.button("examples", "Лист").click();
   assert.match(text.value, /чекала/);
-  page.button("voices", "чоловічий").click();              // the example in the text area follows the voice
+  page.button("voices", "Boyd").click();                   // the example in the text area follows the voice
   assert.match(text.value, /чекав на цей лист/);
   page.button("examples", "Знову дощ").click();
   assert.match(text.value, /мріяв/);
   page.button("examples", "Діти сплять").click();          // an example without such words is the same for both
   const same = text.value;
-  page.button("voices", "жіночий").click();
+  page.button("voices", "Siren").click();
   assert.equal(text.value, same);
   page.button("examples", "Мої речі").click();
   assert.match(text.value, /просила/);
   text.value += " І ще раз.";                              // a text the visitor has changed is left alone
-  page.button("voices", "чоловічий").click();
+  page.button("voices", "Boyd").click();
   assert.match(text.value, /просила не чіпати мої речі! Це вже ні в які ворота не лізе\. І ще раз\.$/);
 
   const one = openPage();

@@ -1,373 +1,266 @@
-# liltts
+# liltts 19-voice emotional TTS (Ukrainian) — `liltts` рецепт v2
 
-[English](README.md) | **Українська**
+[English](README.md) · [Вихідний README liltts](docs/README.upstream.uk.md)
 
-Невелика модель синтезу українського мовлення з емоціями: два голоси, дванадцять тегів
-стилю (плюс плавне міксування емоцій), явний та автоматичний логічний наголос і сміх,
-записаний просто в тексті. Близько 16,8 мільйонів параметрів разом із flow-matching головою
-та вокодером (~65 МБ); на процесорі говорить у ~30× швидше за реальний час (ONNX Runtime)
-і повністю працює в браузері.
+Це репозиторій-форк **[Karnemorkon/liltts](https://github.com/Karnemorkon/liltts)** від [skypro1111/liltts](https://github.com/skypro1111/liltts) (пінований коміт `d8733ce1f804728e520334f62e468b21a3ba8883`): ядро `src/liltts` лишилося незмінним, а додано повний відтворюваний пайплайн 19-голосної української емоційної моделі — від підготовки даних і GAN-донавчання з `--resume` до ONNX-експорту, Gradio-інтерфейсу та статичного WASM-демо.
 
-- **Демо** (працює у вашому браузері, текст нікуди не надсилається): [HF Space](https://huggingface.co/spaces/skypro1111/liltts) · https://tts.skravchenko.dev
-- **Ваги моделі:** https://huggingface.co/skypro1111/liltts
-- **Датасет**, на якому навчено голоси з тегами: https://huggingface.co/datasets/skypro1111/ukrainian_emotional_dataset
-- **Код:** https://github.com/skypro1111/liltts
+Модель — нейронний генератор мовлення **SmallFlow + Vocos** (рецепт v2: Looped Transformer акустика з `style_film` і `prosody_focus`, `SmallFlowDecoder` + GAN-донавчений вокодер **Vocos `384x8`**, 24 кГц, ~16.82M параметрів у повній `inference.pt`).
 
-У цьому репозиторії все довкола моделі: озвучення з командного рядка та з Python, експорт в
-ONNX і в статичну сторінку для браузера, підготовка записів і навчання.
+**Ваги й демо:** [HF Model `Morkon/liltts-19-voices-emotional-tts`](https://huggingface.co/Morkon/liltts-19-voices-emotional-tts) · [HF Static WASM Space](https://huggingface.co/spaces/Morkon/liltts-19-voices-emotional-tts-static). Ваги та датасети **не лежать у цьому git-репозиторії**.
 
-Модель перетворює текст на символи (правила вимови з автоматичним наголосом), кодує їх
-зацикленим трансформером (Looped Transformer, 3 проходи), передбачає тривалості, висоту тону,
-дзвінкість і гучність із логічним фокусом та FiLM-модуляцією емоцій, деталізує мел-спектрограму
-компактним flow-matching декодером (`SmallFlowDecoder`, 2,6 млн) і будує моно-звук 24 кГц
-донавчаним вокодером Vocos GAN.
+**19 голосів** у фіксованому порядку:
+- **2 базові емоційні голоси** `Siren` (ж) і `Boyd` (ч) — з датасету [skypro1111/ukrainian_emotional_dataset](https://huggingface.co/datasets/skypro1111/ukrainian_emotional_dataset) (**CC BY 4.0**) і ваг `skypro1111/liltts` (**MIT**), донавчені на емоційних міксах та логічному наголосі;
+- **17 нових тембрів** — отримані перенесенням тембру **OpenVoice V2 (MIT, `tau = 0.3`, watermark вимкнено)** з вектора `tgt_se` (середнє по 30 кліпах референсу) на емоційні майстер-рендери `Siren` або `Boyd`. Референси тембру підготовлені з дикторських записів [Mozilla Common Voice 27.0 — Ukrainian](https://commonvoice.mozilla.org/) (**CC0-1.0**, реліз 2026-09-11) через очищення `ffmpeg` і клонування голосів у **HolosTTS** з озвученням текстів фраз із `ukrainian_emotional_dataset` (**CC BY 4.0**). Аудіо HolosTTS слугувало **виключно референсами тембру** — воно **не входить у навчальні аудіоцілі** моделі. Детальний ланцюг — у [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).
 
-### Що нового у v2
+Демо, яке працює прямо у браузері (без сервера): **[Morkon/liltts-19-voices-emotional-tts-static](https://huggingface.co/spaces/Morkon/liltts-19-voices-emotional-tts-static)**.
 
-- **Прибрано металевий реверб на шепоті, сміху й гучних емоціях:** між мел-головою та Vocos
-  додано компактний 2,6M ConvNeXt flow-matching (`SmallFlowDecoder`, 10 кроків Ейлера), а
-  вокодер `Vocos 384×8` донавчено GAN-ом прямо на його виходах (`--mrd 0.5`, без `--gvar`).
-- **Краща просодія через Looped Transformer:** `text_loops=3` (ефективна глибина 4×3=12) та
-  `prosody_loops=3` (2×3=6) з input injection і loop-step ембедінгами (+224 тис. параметрів).
-- **Виразніші емоції та мікси (`style_film`):** FiLM-модуляція просодії й акустики + вільне
-  міксування емоцій із додатними й від'ємними вагами (`"angry:0.9,whispers:0.9"`).
-- **Логічний наголос у реченні (`*слово*` і авто-фокус):** `prosody_focus` додає акцентування
-  фокусного слова й пост-фокальне стиснення, а текстовий `focus_score` донавчено на чистих
-  українських реченнях.
-- **Ваги v1 збережено:** попередній реліз 14M лишається доступним на Hugging Face під тегом
-  `v1` (`hf download skypro1111/liltts liltts.pt --revision v1`).
+## Голоси (19)
 
-liltts надихався роботами [tiny-voca](https://github.com/n4ze3m/tiny-voca), FastSpeech, Vocos
-та інших, які ми взяли за приклад; див. [Ліцензія та подяки](#ліцензія-та-подяки).
+`Siren`, `Boyd`, `alt`, `mezzo_warm`, `mezzo_sharp`, `soprano_bright`, `bass_deep`, `tenor_drama`, `tenor_bright`, `girl`, `boy`, `child_young`, `child_older`, `female_young`, `female_mature`, `female_old`, `male_young`, `male_mature`, `male_old`.
 
-## Швидкий старт
+| Голос | Стать | Опис тембру | Майстер просодії (OpenVoice) |
+|---|---|---|---|
+| `Siren` | ж | базовий майстер-голос liltts (емоційний) | майстер Siren |
+| `Boyd` | ч | базовий майстер-голос liltts (емоційний) | майстер Boyd |
+| `alt` | ж | альт — глибокий, владний, стриманий | Siren |
+| `mezzo_warm` | ж | мецо-сопрано — теплий, фактурний (оповідачка, мати) | Siren |
+| `mezzo_sharp` | ж | мецо-сопрано — чіткий, рішучий (героїня, детективка) | Siren |
+| `soprano_bright` | ж | сопрано — яскравий, дзвінкий, жвавий | Siren |
+| `bass_deep` | ч | бас — глибокий, владний, резонансний | Boyd |
+| `tenor_drama` | ч | тенор — напружений, драматичний | Boyd |
+| `tenor_bright` | ч | тенор — яскравий, дзвінкий, жвавий | Boyd |
+| `girl` | ж | дівчинка (9–11 років), дзвінка | Siren |
+| `boy` | ч | хлопчик (9–11 років), живий | Boyd |
+| `child_young` | ж | дитячий молодший (7–9), жіночий | Siren |
+| `child_older` | ч | дитячий старший (11–13), чоловічий | Boyd |
+| `female_young` | ж | жіночий, молодий (20–28) | Siren |
+| `female_mature` | ж | жіночий, зрілий (38–50) | Siren |
+| `female_old` | ж | жіночий старший (60–75) | Siren |
+| `male_young` | ч | чоловічий, молодий (22–28) | Boyd |
+| `male_mature` | ч | чоловічий, зрілий (35–48) | Boyd |
+| `male_old` | ч | чоловічий старший (60–72) | Boyd |
 
+## Емоції (12 тегів + нейтральна, мікс вагами `[-1, 1]`)
+
+Теги: `excited` (захват), `angry` (злість), `happy` (радість), `annoyed` (роздратування), `sad` (сум), `surprised` (подив), `thoughtful` (задума), `curious` (цікавість), `whispers` (шепіт), `shouting` (крик), `sarcastic` (сарказм), `laughing` (сміх).
+
+- Одна емоція: `style="happy"` (`нейтральна`/`neutral` — без емоційного тега).
+- Мікс: `style={"happy": 0.7, "whispers": 0.6, "excited": -0.4}` — додатні ваги додають риси емоції, від'ємні (`-1..0`) їх прибирають. Працює і в PyTorch, і в ONNX (`style_weights`).
+- Пресети міксів у `tts_engine.MIX_PRESETS`: `злість + шепіт`, `ніжний шепіт`, `іронічний сум`, `спокійна радість`, `радісний подив`, `задума з сумом`, `жартівливий сміх`.
+
+## Артефакти репозиторію
+
+- `inference.pt` — повний inference-чекпоінт PyTorch із нейронним генератором (`waveform_method: "neural"`, `flow_head: true`, `flow_small: true`, ~16.82M параметрів: акустика + SmallFlow + Vocos GAN). Призначений для синтезу й ONNX-експорту.
+- `model.onnx` — експортований ONNX-граф повної моделі (`opset 17`, ~74 МБ) для швидкого синтезу на CPU та WASM.
+- `model.json` — метадані ONNX-графа, які автоматично створює `liltts export-onnx` (`voices`, `styles`, `symbols`, `sample_rate`, `max_tokens`, `max_frames`, `inputs`, `outputs`, `speed_per_symbol`, `frontend_fingerprint`). Файл обов'язково тримайте поруч із `model.onnx` — його читає `tts_engine.py` і браузерний рушій.
+- `tts_engine.py` — готовий потокобезпечний рушій-обгортка (`TTSEngine`) для синтезу в PyTorch і ONNX однаковим API.
+- `config.json` — архітектурний конфіг тренування `liltts` (`liltts.config.Config` для `data_v2`, 19 голосів, 12 стилів). Це **не** браузерний конфіг статичного WASM-демо (браузерний лежить у Space `liltts-19-voices-emotional-tts-static` як `model/config.json`).
+- `acoustic.pt` — акустичний контейнер **source-filter** (створений командою `liltts container`, ~4.81M параметрів). У ньому **немає** нейронних SmallFlow/Vocos стадій: це проміжний контейнер для донавчання акустики чи подальшої збірки через `scripts/attach_generator.py`, а **не** готовий файл для `load_checkpoint` + `speak` чи ONNX-синтезу. Для звичайного синтезу використовуйте `inference.pt` або `model.onnx`.
+- `THIRD_PARTY_LICENSES.md` — повна таблиця сторонніх компонентів, ліцензій і обов'язкової атрибуції.
+
+## Встановлення (Linux, Python 3.10+ / 3.13)
+
+Код `liltts` встановлюється з GitHub (публічного пакета на PyPI немає). Ядро модель тренувалася на коміті `d8733ce1f804728e520334f62e468b21a3ba8883`; цей форк зберігає його незмінним і додає інструменти v2. Файл `tts_engine.py` імпортує пакет `liltts` — сам по собі склонований репозиторій без встановленого `liltts` не запуститься.
+
+> **Примітка про PyTorch:** у `pyproject.toml` коміту `d8733ce1` зазначено `torch>=2.9`, водночас ця модель перевірена на практиці на CPU також із `torch 2.5.1+cpu`. Щоб `pip` не перевстановлював вам вже встановлений PyTorch на велику CUDA-збірку, пакет `liltts` встановлюється з прапорцем `--no-deps`, а його реальні залежності встановлюються окремо.
+
+```bash
+# 1) PyTorch для CPU (або встановіть свою CUDA-збірку з pytorch.org)
+pip install "torch>=2.5" --index-url https://download.pytorch.org/whl/cpu
+
+# 2) Код цього форку (ядро = d8733ce), без автоматичного перевстановлення torch
+pip install --no-deps "git+https://github.com/Karnemorkon/liltts.git@main"
+
+# 3) Залежності фронтенду та інференсу (залежно від потреб)
+pip install numpy soundfile num2words "ukrainian-word-stress>=2.1" "onnxruntime>=1.17"
+# (лише для `test_tts_web.py` додатково `pip install "gradio>=6.0"`; якщо самостійно експортуватимете ONNX із .pt — `pip install onnx`)
+
+# 4) Скачати ваги моделі з HF і покласти поруч із tts_engine.py
+git lfs install
+git clone https://huggingface.co/Morkon/liltts-19-voices-emotional-tts
+cp liltts-19-voices-emotional-tts/{inference.pt,model.onnx,model.json,config.json,SHA256SUMS} .
 ```
-git clone https://github.com/skypro1111/liltts && cd liltts
-pip install -e .
-pip install huggingface_hub
-hf download skypro1111/liltts liltts.pt --local-dir .      # або завантажте файл зі сторінки моделі
 
-liltts speak --checkpoint liltts.pt --text "Добрий вечір! Як справи?" --output hello.wav
-liltts speak --checkpoint liltts.pt --text "Я так довго на це чекала!" --voice Siren --style happy --output happy.wav
-liltts speak --checkpoint liltts.pt --text "Послухай мене уважно. Ти дуже пошкодуєш." --voice Siren --style "angry:0.9,whispers:0.9" --style-strength 1.4 --output mix.wav
-liltts speak --checkpoint liltts.pt --text "Я *вчора* купила нову машину, а не сьогодні." --voice Siren --output focus.wav
-liltts speak --checkpoint liltts.pt --text "Ха-ха-ха! Оце так новина." --voice Boyd --style laughing --output laugh.wav
+### Наголоси: Stanza чи чистий словник (важливо при першому запуску)
+
+`liltts` автоматично ставить наголоси через `ukrainian-word-stress` (2.1.0, **MIT**). Цей пакет має залежності `stanza` (код **Apache-2.0**) і `marisa-trie`. Поведінка залежить від того, чи встановлений `stanza`:
+
+1. **Якщо `stanza` встановлена** (типово — ставиться разом із `ukrainian-word-stress`): `liltts` створює `Stressifier(stress_symbol="ˈ", on_ambiguity="first")` з типовим `disambiguation=Auto`, тобто використовує `stanza.Pipeline('uk', processors='tokenize,pos,mwt', download_method=REUSE_RESOURCES)`. Через `REUSE_RESOURCES` Stanza **не скачує моделі сама** — їх треба один раз підготувати на машині з інтернетом:
+   ```bash
+   python -c "import stanza; stanza.download('uk', processors='tokenize,pos,mwt')"
+   ```
+   Моделі ляжуть у `~/stanza_resources` (стандартна тека Stanza). Для власного шляху задайте змінну середовища `STANZA_RESOURCES_DIR` (і на машині завантаження, і при інференсі). `tts_engine.py` автоматично бере `STANZA_RESOURCES_DIR` із середовища, або локальну теку `stanza_resources/` поруч із `tts_engine.py`, або `~/stanza_resources`.
+2. **Без Stanza (словниковий режим, як у браузері):** видаліть пакет `stanza` (`pip uninstall -y stanza`). Тоді `ukrainian-word-stress` автоматично переходить у чисто словниковий режим (`marisa-trie`, без NLP-пайплайна): 98.7% форм мають одне наголошення, а для омонімів (`за́мок` / `замо́к`) береться перше словникове значення (`on_ambiguity="first"`).
+3. У будь-якому режимі можна писати наголоси вручну прямо в тексті. Найпростіше — поставити комбінований акут U+0301 (або знак `´`) **одразу після наголошеної голосної**: `за́мок` (з наголосом на `а` — засувка, замок-скоба) проти `замо́к` (з наголосом на `о` — будівля, castle). Також працює символ `ˈ` (U+02C8) безпосередньо перед наголошеною голосною (`заˈмок`) або одразу після неї (`замоˈк`) — усі ці варіанти перевірені на фактичному виході фронтенду `liltts`. Задані в тексті наголоси автоматика не змінює.
+
+## Швидкий старт — Python (через `tts_engine.py`)
+
+```python
+import soundfile as sf
+from tts_engine import TTSEngine, BACKEND_ONNX, BACKEND_PT, MIX_PRESETS
+
+# ckpt — PyTorch inference.pt; onnx_path — model.onnx (model.json підхоплюється поруч автоматично)
+# Якщо inference.pt, model.onnx і model.json лежать поруч із tts_engine.py, можна просто TTSEngine()
+engine = TTSEngine(ckpt="inference.pt", onnx_path="model.onnx")
+print("Доступні рушії:", engine.available_backends())
+
+# 1) Швидкий синтез через ONNX на CPU, одна емоція
+sr, audio = engine.synthesize(
+    BACKEND_ONNX,
+    "Привіт! Я так рада тебе бачити!",
+    voice="mezzo_warm",
+    style="happy",
+    style_strength=1.2,
+    speed=1.0,
+)
+sf.write("hello_onnx.wav", audio, sr)
+
+# 2) Мікс емоцій (працює і в ONNX, і в PyTorch; ваги від -1 до +1)
+sr, audio = engine.synthesize(
+    BACKEND_ONNX,
+    "Ну звісно, ти завжди так робиш… просто чудово.",
+    voice="mezzo_sharp",
+    style={"sarcastic": 0.9, "annoyed": 0.5, "happy": -0.3},
+    style_strength=1.3,
+    speed=1.0,
+)
+sf.write("mix_onnx.wav", audio, sr)
+
+# 3) PyTorch (inference.pt): логічний наголос *слово*, темп у тегах, seed і focus_strength
+sr, audio = engine.synthesize(
+    BACKEND_PT,
+    "Ти *справді* думаєш, що я це зроблю?! [speed=0.85]Ну тоді тримайся.[/speed]",
+    voice="bass_deep",
+    style={"angry": 0.9, "shouting": 0.4},
+    style_strength=1.4,
+    speed=1.0,
+    focus_strength=None,  # авто: 1.5 при наявності *слово*, 1.0 без нього; або число 0.0–3.0
+    seed=42,              # відтворюваний семпл шуму flow у PyTorch
+    pitch_shift=0.0,      # у півтонах (відносно бази голосу; діапазон залежить від export/speak)
+    pitch_range=1.0,      # широта інтонації
+)
+sf.write("drama_pt.wav", audio, sr)
 ```
 
-Голоси опублікованої моделі: `Siren` (жіночий), `Boyd` (чоловічий). Стилі: `excited`
-(захоплення), `angry` (злість), `happy` (радість), `annoyed` (роздратування), `sad` (сум),
-`surprised` (подив), `thoughtful` (задума), `curious` (цікавість), `whispers` (шепіт),
-`shouting` (крик), `sarcastic` (сарказм), `laughing` (сміх); без `--style` голос нейтральний.
+`synthesize(...)` повертає кортеж `(sample_rate, np.ndarray)` (`sample_rate` = 24000 Гц, `audio` — `float32` одновимірний масив піків до ~0.99). Параметри `voice` за замовчуванням беруться зі списку моделі (`Siren`, `mezzo_warm`, …); повний список можна отримати через `engine.voices_for(BACKEND_ONNX)`.
 
-## Встановлення
+### Що працює в ONNX, а що лише в PyTorch
 
-```
-pip install -e .            # torch, numpy, soundfile, num2words, ukrainian-word-stress
-pip install -e ".[export]"  # onnx та onnxruntime для експорту
-pip install -e ".[data]"    # усе для підготовки навчальних даних
-pip install -e ".[vocoder]" # vocos — для скриптів, що навчають мел-голову та вокодер
-pip install -e ".[test]"    # pytest і все, що потрібне тестам
-```
+| Можливість | PyTorch (`inference.pt`) | ONNX (`model.onnx` через `tts_engine.py`) | Браузерне WASM-демо (`Static Space`) |
+|---|---|---|---|
+| Одна емоція (`"happy"` / `"нейтральна"`) | Так | Так | Так |
+| Мікс емоцій вагами `-1..1` (`{tag: weight}`) | Так (`style` словником чи рядком `"angry:0.9,whispers:0.9"`) | Так (`style` словником → `style_weights`) | Так (кнопки емоцій / повзунки міксу → `style_weights`) |
+| `style_strength`, `speed`, `pitch_shift`, `pitch_range` | Так | Так | `style_strength`, `speed` (pitch фіксований 0/1 в UI) |
+| Сміх `ха-ха-ха` у тексті | Так | Так | Так |
+| Ручні наголоси `ˈ` / `´` у тексті | Так | Так (через фронтенд `liltts.ukrainian`) | Так (кнопка «´ наголос» / знак акценту після голосної) |
+| Ручні теги `[speed=0.8]…[/speed]` | Так | У `tts_engine.py` знімаються без зміни локального темпу (темп = параметр `speed`) | Так — передаються покадровим вектором `speed` (`speed_per_symbol: true`) |
+| Ручний логічний наголос `*слово*` і `focus_strength` | Так (`prosody_focus` / focus scorer) | Ні (ONNX-граф не має входу `focus`; `tts_engine.py` ігнорує `focus_strength`) | Ні |
+| `seed` (повторюваність випадкового шуму flow) | Так | Не впливає: у графі шум генерується з фіксованим насінням `mel_stage.seed` (синтез детермінований) | Аналогічно — фіксований генератор у графі |
 
-## Озвучення
-
-```
-liltts speak --checkpoint liltts.pt --text "Добрий вечір! Як справи?" --output out.wav
-liltts speak --checkpoint liltts.pt --text-file story.txt --output out.wav \
-    --voice Boyd --style happy --style-strength 1.2 --speed 1.1 --pitch-offset 0.06 --pitch-span 1.2
-liltts speak --checkpoint liltts.pt --text . --output . --list-voices
-```
-
-- Текст будь-якої довжини ділиться на речення; кожне озвучується окремо, шматки з'єднуються.
-- Числа, дати й поширені скорочення читаються словами; наголос ставиться автоматично.
-- Знак наголосу `ˈ` (або комбінований акут, `за́мок`) після голосної фіксує наголос у слові;
-  `--no-auto-stress` (або `LILTTS_AUTO_STRESS=0`) лишає тільки такі позначки.
-- `--style`: назва одного стилю (`angry`) або мікс із вагами (`"angry:0.9,whispers:0.9"`,
-  працюють і від'ємні ваги, наприклад `"happy:0.9,excited:-0.5"`).
-- `--style-strength`: 1 — як тег звучить у записах, менше — стриманіше, більше — виразніше
-  (у v2 `1,3–1,5` уже дає сильну виразність чисто й без металу).
-- Логічний наголос у реченні: обгорніть слово зірочками (`Я *вчора* купила нову машину.`), або
-  залиште без зірочок для автоматичного вибору (`--focus-strength` масштабує силу акценту).
-- Сміх пишеться в тексті: `ха-ха-ха` — уголос, `хе-хе` — смішок, `х-х` — видих без голосу.
-- `--speed` — множник швидкості, `--pitch-offset` — зсув висоти в натуральних логарифмах частоти
-  (близько 0,058 на півтон), `--pitch-span` розширює або звужує мелодику.
-  `python -m liltts` працює так само, як `liltts`.
-- Швидкість можна міняти всередині тексту: `Це звичайно, [speed=0.7]а це повільно[/speed], і знову звичайно.`
-  Множник тегу перемножується з `--speed` для слів усередині, зокрема й через межі речень; теги
-  можна вкладати, тег діє з наступного слова. Кількість кадрів, яку модель передбачила для кожного
-  звука, ділиться на його множник, тож висота тону й тембр не змінюються.
-
-З Python:
+Якщо потрібен прямий виклик `liltts` без обгортки `tts_engine.py` (PyTorch):
 
 ```python
 import soundfile as sf
 from liltts.checkpoint import load_checkpoint
 from liltts.speak import speak
 
-model = load_checkpoint("liltts.pt")                     # device="cuda" для відеокарти
-samples, utterances = speak(model, "Добрий вечір! Як справи?", "Siren")
-sf.write("hello.wav", samples, model.config.sampling_rate_hz)
-
-samples, _ = speak(model, "Не може бути. Невже це правда?", "Boyd", style="surprised",
-                   style_strength=1.2, speed=1.05)
-sf.write("surprised.wav", samples, model.config.sampling_rate_hz)
-# відліки float32 з обмеженням піку 0,99; model.config.voice_names і .style_names — доступні голоси та стилі
-
-samples, _ = speak(model, "Слухай уважно: [speed=0.7]двері зачиняються о шостій[/speed]. Не спізнись!", "Siren")
-
-# Міксування емоцій (додатні й від'ємні ваги) та явний логічний наголос *слово*:
-samples, _ = speak(model, "Послухай мене уважно. Ти дуже пошкодуєш.", "Siren",
-                   style={"angry": 0.9, "whispers": 0.9}, style_strength=1.4)
-samples, _ = speak(model, "Я *вчора* купила нову машину, а не сьогодні.", "Siren")
+model = load_checkpoint("inference.pt", device="cpu")
+audio, _ = speak(
+    model, "Привіт, це тест української мови.", "Boyd",
+    style={"thoughtful": 0.6, "sad": 0.2}, style_strength=1.1, speed=1.0, seed=7,
+)
+sf.write("direct_liltts.wav", audio, model.config.sampling_rate_hz)
 ```
 
-`synthesize(model, phonemes, voice, speed=[...])` приймає множник для кожного символу одного висловлювання.
+## Запуск веб-інтерфейсу (Gradio, локально)
 
-Через ONNX Runtime, без PyTorch під час синтезу (текст на символи перетворює цей самий пакет):
+Скрипт `test_tts_web.py` (доданий у цей репозиторій поруч із `tts_engine.py`) підіймає веб-інтерфейс із вибором 19 голосів, 12 повзунками міксу з пресетами, вибором рушія ONNX/PyTorch, `style_strength`, `speed`, `focus_strength` і `seed`:
 
-```python
-import json, numpy as np, onnxruntime as ort, soundfile as sf
-from liltts.text import phonemize
-
-session = ort.InferenceSession("build/model.onnx")       # liltts export-onnx --checkpoint liltts.pt --output build/model.onnx
-meta = json.load(open("build/model.json"))
-symbols = phonemize("Добрий вечір!")
-one = lambda value: np.array([value], dtype=np.float32)
-audio = session.run(["audio"], {
-    "tokens": np.array([symbols.ids], dtype=np.int64), "stress": np.array([symbols.stress], dtype=np.int64),
-    "voice": np.array([meta["voices"].index("Siren")], dtype=np.int64), "speed": one(1.0),
-    "pitch_shift": one(0.0), "pitch_range": one(1.0),
-    "style": np.array([meta["styles"].index("happy") + 1], dtype=np.int64),      # 0 — без стилю
-    "style_strength": one(1.0)})[0][0]
-sf.write("onnx.wav", audio / max(1.0, np.abs(audio).max() / 0.99), meta["sample_rate"])
+```bash
+pip install "gradio>=6.0"
+export LILTTS_CKPT="$PWD/inference.pt"
+export LILTTS_ONNX="$PWD/model.onnx"
+python test_tts_web.py   # відкриє http://0.0.0.0:7860
 ```
 
-Вхід `speed` містить одне значення або по одному на кожен символ `tokens`.
+Для інтерактивного браузерного демо без Python-сервера відкрийте [HF Static Space](https://huggingface.co/spaces/Morkon/liltts-19-voices-emotional-tts-static): модель виконується 100% локально у вашому браузері через ONNX Runtime Web (WASM), текст нікуди не надсилається.
 
-## Експорт
+## Перевірка цілісності артефактів (SHA-256)
 
-```
-liltts export-onnx --checkpoint liltts.pt --output build/model.onnx
-liltts export-web  --checkpoint liltts.pt --output site/ [--stress-corpus texts.jsonl] [--rebuild-stress]
-liltts subset-voices liltts.pt one-voice.pt --voices Siren
-```
+У репозиторії лежить файл `SHA256SUMS` з хешами всіх артефактів. Перевірити завантажені файли:
 
-`export-onnx` пише граф, що озвучує одне висловлювання (входи `tokens`, `stress`, `voice`,
-`speed`, `pitch_shift`, `pitch_range` і, для моделі зі стилями, `style`, `style_strength`;
-виходи `audio`, `durations`), та файл `.json` з набором символів, голосами й обмеженнями.
-Граф нічого не перевіряє: довжину (`max_tokens`) і пік звуку контролює той, хто його викликає.
-
-`export-web` пише `model.onnx`, `config.json`, стиснутий словник наголосів (`stress.bin.xz`,
-`stress.bin.gz`) і `phonemizer.zip` та перевіряє граф в ONNX Runtime. Словник будується один
-раз (близько хвилини) і використовується наступними експортами.
-
-## Сторінка для браузера
-
-`web/` — статична сторінка, що виконує експортований граф у браузері відвідувача (ONNX Runtime
-Web, WebAssembly): `index.html` (розмітка, стилі, скрипт), `worker.js` (завантаження й синтез),
-`player.js` (відтворення шматків у міру готовності), `uk-frontend.js` (українські правила тексту
-на JavaScript) і `404.html`. Текст не залишає браузер.
-
-```
-liltts export-web --checkpoint liltts.pt --output build/web-model  # config.json, model.onnx, stress.bin.gz, ...
-web/fetch_assets.sh build/web-model                                # або адреса http(s), де лежать ці три файли
-python web/serve.py 8000                                           # і відкрийте http://localhost:8000/
+```bash
+git lfs install
+git clone https://huggingface.co/Morkon/liltts-19-voices-emotional-tts
+cd liltts-19-voices-emotional-tts
+sha256sum -c SHA256SUMS
 ```
 
-`fetch_assets.sh` завантажує ONNX Runtime Web 1.20.1 у `web/vendor/ort-1.20.1/` (три файли з
-перевіркою SHA-256) і копіює `config.json`, `model.onnx` та `stress.bin.gz` у `web/model/`; обидві
-теки не зберігаються в git. Для розгортання покладіть вміст `web/` (без `tests/`, `serve.py` і
-`fetch_assets.sh`) на будь-який статичний хостинг. `serve.py` додає заголовки
-`Cross-Origin-Opener-Policy` і `Cross-Origin-Embedder-Policy`, з якими рушій працює в кілька
-потоків; без них сторінка працює в один потік. Потрібен `localhost` або HTTPS. `?threads=1` в
-адресі сторінки вмикає один потік примусово.
-
-## Підготовка даних
-
-Навчальні дані робляться у два кроки, кожен можна продовжити після зупинки: акустичні ознаки
-записів, потім символи з кількістю кадрів на кожен.
+Очікувані хеши (на момент релізу крок-3 моделі):
 
 ```
-pip install -e ".[data]"    # librosa 0.11.0, scipy, pyarrow, torchaudio, transformers
-
-# 1. Ознаки: раз на кожну частину, в одну теку. Входи — файли .jsonl або .parquet з полями
-#    id, text, voice_id, audio (шлях відносно файлу або вбудовані байти), звук 24 кГц.
-liltts prepare --inputs data/train.jsonl      --output features --split train      --config data/config.json --workers 16
-liltts prepare --inputs data/validation.jsonl --output features --split validation --config data/config.json
-liltts prepare --inputs data/test.jsonl       --output features --split test       --config data/config.json
-
-# 2. Розмітка: вирівнює кожен текст із записом і лишає рядки, що пройшли перевірки.
-#    Розпізнавач facebook/wav2vec2-lv-60-espeak-cv-ft має вже бути в кеші Hugging Face.
-liltts annotate --features features --output data/annotations --source-revision v1 --config data/config.json
-
-# Інші пороги відбору: нічого не вирівнюється заново, правила застосовуються до журналу.
-liltts annotate --features features --output data/annotations --source-revision v1 --config data/config.json \
-    --resume --longest-sound-frames 90
+aabe6c15821d1fb94ad7ca4bef7bfe87d4872f2108ae5a38e9883397f404945b  inference.pt
+0b0090ab52e87744e623c0a9cbe4cf4c2a68f6c3f919d94e76ca0942c02a5a98  model.onnx
+56f144c67ccab7fc9071eafea8643e7217821d791f22c25473dc49ab9d1b589f  model.json
+ed3f8e1bb7e3259f69c7019cff0343b82b6ada337bdb57f1efd6e0aec06d95a4  config.json
 ```
 
-`config.json` — об'єкт JSON щонайменше з `voice_names`; решта ключів мають типові значення
-(`src/liltts/config.py`). Тека розмітки придатна для навчання лише після проходу всіх трьох
-частин без `--limit`. Тексти несуть власні позначки наголосу: автоматичний наголос тут вимкнено.
+## Етап 3: донавчання генератора (усунення металевості/дзисцання)
 
-Два звіти:
+Після етапів 1–2 (голова `head.pt` + SmallFlow `flow.pt`, крок 40000) проведено донавчання vocoder-генератора за рецептом автора `skypro1111/liltts` (`scripts/two_voices/run_v2.sh`, коміт `d8733ce1`):
 
-```
-liltts parameters --config data/config.json     # кількість значень у кожній частині щойно створеної моделі
-liltts evaluate --checkpoint liltts.pt --annotations data/annotations --output report --label v1 --no-recogniser
-```
+- Крок 3 (Vocos GAN `384x8`): 15 000 кроків, `--mrd 0.5 --ssim 0 --gvar 0 --lr 1e-4 --bf16`, попередньо навчені дискримінатори `--critics` і ініціалізація `--vocoder-init` із базового Vocos (1М кроків).
+- Додано повноцінне `--resume` (збереження стану кожні 250 кроків / 300 с у фоні, жорсткі лінки + дзеркало на Google Drive) через `scripts/patch_finetune_generator_resume.py` — навчання продовжується після перезапуску Colab-VM без втрати кроку.
+- Фінальний крок: `held_out_mel = 0.6074` (перевірка на 200 утриманих кліпах), що вказує на покращення якості мел-спектра початкового 0.6180.
+- Загальний крок моделі `step = 35000` (записаний у `model.json`).
+- Кроки 4–5: `attach_generator.py` (збирання `inference.pt` з усіма 19 голосами одразу) + `liltts export-onnx` (`model.onnx`, `model.json`, `config.json`, `SHA256SUMS`).
+- Всі ваги, артефакти й бекапи зберігаються в трьох місцях: Colab `/content/backups/`, Google Drive `holos-rvc-backups/`, локально `backups_colab/`.
 
-## Навчання
+## Структура форку та відтворення рецепту v2
 
-`liltts train` навчає акустичну модель (текст, тривалості, просодія, акустичні стани) на
-розмічених записах. Під час навчання звук робить стадія «джерело — фільтр» (імпульси й шум,
-сформовані фільтром, який передбачає модель); він порівнюється із записом спектральними
-відстанями, а з кроку `--adversarial-from` його ще й оцінюють дискримінатори.
+| Шлях | Призначення |
+|---|---|
+| `src/liltts/`, `tests/`, `web/uk-frontend.js`, `web/player.js`, `tools/check_js_frontend.py` | Незмінене ядро апстріму `d8733ce` |
+| `scripts/two_voices/run_v2.sh` | Авторський рецепт кроку 3 GAN (не змінювався) |
+| `scripts/finetune_generator.py` | Той самий скрипт із втіленою латкою V3: виправлення `autocast(bfloat16)` для `vocoder.waveforms` на PyTorch 2.14 + `--resume`, `--resume-every`, `--resume-seconds`, фоновий атомарний `resume.pt`, hardlink і дзеркало на Drive. Математика/LR/seed не змінені; початковий патч зберігається в `tools/patch_finetune_generator_resume.py` |
+| `scripts/attach_generator.py` | Збірка `inference.pt` із усіма 19 голосами одразу (`--flow`, `--head`, `flow_small`) |
+| `scripts/build_liltts_data_v2.py`, `scripts/ov_convert_v2.py`, `scripts/extract_ov_se_v2.py`, `scripts/gen_laughter_masters.py`, `scripts/build_laughter_plan.py` | Підготовка `data_v2`, перенесення тембру OpenVoice V2, майстер-рендери сміху |
+| `scripts/train_generator_v2.sh`, `scripts/bootstrap_new_colab.sh`, `scripts/{setup,prepare,prep_ov_main,prep_laugh_and_data,train}_v2_colab.sh`, `scripts/finish_onnx_v2.sh`, `scripts/backup_artifacts.sh` | Покроковий пайплайн Colab T4 (кроки 1–5), відновлення нової VM із бекапів, експорт ONNX |
+| `tts_engine.py`, `test_tts_web.py`, `tts_cli.py`, `verify_project.py` | 19-голосний рушій синтезу PyTorch/ONNX, Gradio UI, CLI, перевірка проєкту |
+| `web/index.html`, `web/worker.js`, `web/style.css`, `web/model/config.json` | Статичний WASM-демо на 19 голосів (браузерний конфіг `version: 35000-0b0090ab52e8`) |
+| `tools/gradio_app.py` | Обгортка для запуску `build_interface()` на Hugging Face Space |
+| `tools/smoke_export_gen.py` | Відтворюваний ONNX/PyTorch smoke-тест на завантажених артефактах |
+| `SHA256SUMS`, `THIRD_PARTY_LICENSES.md` | Контрольні суми фінального експорту та повна атрибуція |
 
-```
-# 1. Запуск із нуля. config.json називає голоси; зі style_names потрібен --styles (і, за бажанням,
-#    --strengths), з has_focus_word — --focus (додаткові файли з ключами-ідентифікаторами рядків).
-liltts train --train data/annotations/train.jsonl --validation data/annotations/validation.jsonl \
-    --config data/config.json --output runs/base --steps 104000 --loss-weights '{"loudness_variation": 2}'
+Порядок відтворення: `scripts/setup_colab_v2.sh` → `scripts/prepare_v2_colab.sh` → `scripts/prep_ov_main_v2.sh` → `scripts/build_liltts_data_v2.py` → `scripts/train_generator_v2.sh` (кроки 1–5; крок 3 викликає `scripts/two_voices/run_v2.sh` із латкою V3). Після експорту перевірте `sha256sum -c SHA256SUMS` і `tools/smoke_export_gen.py --dir <тека з артефактами>`.
 
-# 2. Команда зупиняється на --steps, після --time-limit (типово година), у термін із --budget-file
-#    або коли з'являється --halt-file, завжди зі збереженим станом. Продовжуйте тими самими
-#    прапорцями з --resume, доки останній рядок runs/base/metrics.jsonl не матиме останнього кроку.
-liltts train --train ... --validation ... --config data/config.json --output runs/base --steps 104000 \
-    --loss-weights '{"loudness_variation": 2}' --resume runs/base/last.pt
+### Тести
 
-# 3. Новий запуск від стану іншого: інший рецепт, інші записи (--other-data), нові голоси
-#    (після старих у voice_names, стартують від старого голосу), стилі, наголошене слово.
-liltts train --train tagged/train.jsonl --validation tagged/validation.jsonl --config tagged/config.json \
-    --styles tagged/styles.json --focus tagged/focus.json --output runs/tagged --steps 208000 \
-    --start-from runs/base/last.pt --other-data --new-voices-from F2
-
-# 4. Послухати модель або експортувати її. inference.pt пишеться при кожному збереженні.
-liltts container --checkpoint runs/base/step-00008000.pt --output before-critics.pt
-liltts speak --checkpoint runs/base/inference.pt --text "Добрий вечір!" --output out.wav
-liltts export-onnx --checkpoint runs/base/inference.pt --output build/acoustic.onnx [--noise-input]
+```bash
+python -m pytest -q                              # апстрімний набір + tests/test_fork_19voices.py
+(cd web && node --test tests/*.test.js)          # фронтенд (19 голосів)
+python tools/check_js_frontend.py texts/...      # збіжність JS і Python фонемізаторів
 ```
 
-Тека запуску містить `config.json`, `recipe.json` (прапорці, що визначають запуск; звіряються
-при `--resume`), `metrics.jsonl`, `last.pt` (усе для продовження), нумеровані копії
-`step-<8 цифр>.pt` та `inference.pt`. Для проби — `--device cpu`; `--adversarial-from 999999999`
-навчає без дискримінаторів, приблизно втричі швидше.
+## Відомі акустичні обмеження
 
-## Голос із тегами, сміх, кілька голосів
+- На окремих довгих або емоційно насичених фразах можуть з'являтися епізодична амплітудна модуляція (ефект «хорусу») і наближена до англійської вимова `/р/` (картавлення). Це особливість поточних навчених ваг (успадкована від акустичних навчальних рендерів), а не помилка фронтенду чи розгортання: набір із 116 символів і `frontend_fingerprint=329a4ba0…` збігаються між Python і JS, а ONNX і PyTorch дають побітово ідентичний сигнал.
 
-`texts/emotion.tsv` містить репліки з тегом стилю, `texts/laughter.tsv` — репліки з написаним
-сміхом (стовпці: id, тег, текст, текст із наголосами). Голос начитує їх,
-`scripts/build_emotion_data.sh` збирає із записів теку даних одного голосу, а
-`scripts/merge_voices.py` зливає теки кількох голосів.
+## Ліцензії та атрибуція
 
-```
-pip install -e ".[data]"
+- Код цього GitHub-форку — **Apache-2.0** (`LICENSE`, `NOTICE`), як і код `skypro1111/liltts`. У HF Model окреме поле `license: mit` стосується **ваг** моделі (похідної від ваг `skypro1111/liltts`, MIT). Навчання й походження голосів використовують матеріали під **CC BY 4.0**, тому для похідних записів, датасету й атрибуції діють вимоги **CC BY 4.0**.
 
-# 1. Записи обох таблиць, по теці на кожну (data/Siren-audio, data/Siren-laugh):
-#      audio/<id>.wav    моно, 24 кГц
-#      manifest.jsonl    рядок на запис: id, tag, text, audio_file, seconds і, якщо відомо,
-#                        words (скільки слів чути) та words_in_text
-#      meta/<id>.json    id, audio_file, sent_text (текст, як його дали голосу) і words: список
-#                        {text, start, end} у секундах (потрібен крокам зі сміхом)
-#    В опублікованому датасеті є звук і тексти двох голосів випущеної моделі.
+| Компонент | Ліцензія | Атрибуція / джерело |
+|-----------|----------|---------------------|
+| Код `liltts` | Apache-2.0 | [skypro1111/liltts](https://github.com/skypro1111/liltts) |
+| Базові ваги `liltts` і похідні ваги моделі (`inference.pt`, `model.onnx`) | MIT (ваги) | Похідна від [skypro1111/liltts](https://huggingface.co/skypro1111/liltts) |
+| Голоси Siren/Boyd, записи й емоційні тексти `ukrainian_emotional_dataset` (а також тексти фраз для референсів) | **CC BY 4.0** | **Ukrainian Emotional Dataset (`skypro1111/ukrainian_emotional_dataset`), автор `skypro1111`**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Матеріали змінено: донавчання, перенесення тембру OpenVoice V2, експорт ONNX |
+| OpenVoice V2 (перенесення тембру 17 нових голосів) | MIT | [myshell-ai/OpenVoice](https://github.com/myshell-ai/OpenVoice), [OpenVoiceV2](https://huggingface.co/myshell-ai/OpenVoiceV2) |
+| Вихідні дикторські записи для референсів тембру 17 нових голосів | **CC0-1.0** | [Mozilla Common Voice Scripted Speech 27.0 — Ukrainian](https://commonvoice.mozilla.org/) (реліз 2026-09-11, Public Domain Dedication). Змінено: очищення/нормалізація `ffmpeg`, клонування для референсів у HolosTTS (`holos-tts-core 0.9.2`), перенесення тембру OpenVoice V2 |
+| Інструмент проміжного клонування референсів HolosTTS (`holos-tts-core 0.9.2`) | Інструмент клонування; його код і ваги не входять у модель і не поширюються з нею | Використовувався лише для створення проміжних референсів тембру; аудіо HolosTTS не є навчальними цілями моделі |
+| Текстовий фронтенд: `ukrainian-word-stress` 2.1.0 | MIT | [lang-uk/ukrainian-word-stress](https://github.com/lang-uk/ukrainian-word-stress) (словник `stress.bin.gz` у Static Space — його похідний у MIT) |
+| `marisa-trie` 1.4.2 (залежність словника) | MIT AND (BSD-2-Clause OR LGPL-2.1-or-later) | [pytries/marisa-trie](https://github.com/pytries/marisa-trie) |
+| Stanza (залежність `ukrainian-word-stress` для розрізнення омонімів на Python; у браузері не використовується) | Код Apache-2.0 (моделі Stanza — за ліцензіями авторів моделей Stanza) | [stanfordnlp/stanza](https://github.com/stanfordnlp/stanza); моделі й код у ваги TTS не входять |
+| ONNX Runtime (`model.onnx`, рантайм) | MIT | [onnxruntime](https://github.com/microsoft/onnxruntime) |
 
-# 2. Тека даних голосу. BASE_CONFIG — config.json моделі, до якої додається голос.
-AUDIO=data/Siren-audio LAUGH_AUDIO=data/Siren-laugh BASE_CONFIG=runs/base/config.json VOICE=Siren \
-    bash scripts/build_emotion_data.sh data/Siren
-
-# 3. Кілька голосів: кожен збирається з тими самими VOICES, TAG_ORDER і SPLIT_BY_TABLE=1, потім злиття.
-TAGS=neutral,excited,angry,happy,annoyed,sad,surprised,thoughtful,curious,whispers,shouting,sarcastic,laughing
-for voice in Siren Boyd; do
-  AUDIO=data/$voice-audio LAUGH_AUDIO=data/$voice-laugh BASE_CONFIG=runs/base/config.json VOICE=$voice \
-  VOICES=Siren,Boyd TAG_ORDER=$TAGS SPLIT_BY_TABLE=1 bash scripts/build_emotion_data.sh data/$voice
-done
-python scripts/merge_voices.py data/tagged data/Siren data/Boyd
-
-# 4. Навчання на цій теці (третій приклад розділу «Навчання»).
-liltts train --train data/tagged/annotations/train.jsonl --validation data/tagged/annotations/validation.jsonl \
-    --config data/tagged/config.json --styles data/tagged/styles.json --focus data/tagged/focus.json \
-    --strengths data/tagged/strengths.json --output runs/tagged --steps 208000 \
-    --start-from runs/base/last.pt --other-data --new-voices-from F2
-```
-
-Ознаки записів і журнал вирівнювання лишаються в `<out>-build`: щоб зібрати дані знову з
-іншими порогами, видаліть `<out>`, залиште `<out>-build` і запустіть скрипт ще раз.
-
-## Генератор і ланцюжок двох голосів
-
-`liltts train` дає акустичну модель, що говорить через стадію «джерело — фільтр». Скрипти в
-`scripts/` навчають для неї мел-голову і вокодер та складають усе в один файл, який беруть
-`speak` і експорти. Запускаються з кореня репозиторію, потрібен `pip install -e ".[vocoder]"`.
-
-```
-# 1. Вокодер, навчений на самих записах; один на всі моделі.
-python scripts/vocoder_pack.py <корінь корпусу> data/vocoder --held data/manifests/validation.jsonl data/manifests/test.jsonl
-python scripts/vocoder_train.py data/vocoder runs/vocoder-384x8 --kind 384x8 --steps 1000000
-
-# 2. Голова на замороженій акустичній моделі, потім голова з вокодером разом, потім один файл —
-#    усе однією командою; кожен крок пропускається, якщо його результат уже є.
-VOCODER=runs/vocoder-384x8/vocoder-1000000.pt CRITICS=runs/vocoder-384x8/last.pt [SEED=1 CACHE_STATES=1 WEB=site/] \
-    bash scripts/build_generator.sh runs/emotion data/emotion runs/emotion-neural
-liltts speak --checkpoint runs/emotion-neural/inference.pt --text "Добрий вечір!" --output out.wav
-
-# Обгортки, що запускають або продовжують навчання до останнього кроку.
-scripts/train_uk.sh base --steps 104000
-scripts/train_emotion.sh runs/emotion data/emotion 208000 --start-from runs/base/last.pt --other-data --new-voices-from Alice
-
-# Повний ланцюжок v2 з нуля (Looped Transformer + style_film + prosody_focus + текстовий focus_score
-# + MelStage + SmallFlowDecoder + Vocos 384x8 GAN + subset-voices):
-VOCODER=runs/vocoder-384x8/vocoder-1000000.pt CRITICS=runs/vocoder-384x8/last.pt \
-    bash scripts/two_voices/run_v2.sh
-
-# Окремі кроки генератора та фокусу для v2:
-python scripts/train_focus_scorer.py runs/two-v2/acoustic/inference.pt data/text_focus_uk.jsonl \
-    --output runs/two-v2/acoustic/inference-focus.pt --epochs 15
-python scripts/train_mel_head.py runs/two-v2/acoustic/inference-focus.pt data/two runs/two-v2/head \
-    --head 256x4 --vocoder runs/vocoder-384x8/vocoder-1000000.pt --head-prosody own --steps 15000 --bf16
-python scripts/train_flow_head.py runs/two-v2/acoustic/inference-focus.pt data/two runs/two-v2/flow \
-    --mu runs/two-v2/head/head.pt --small --head-prosody own --steps 40000 --bf16
-python scripts/finetune_generator.py runs/two-v2/acoustic/inference-focus.pt data/two runs/two-v2/vocoder_gan \
-    --flow runs/two-v2/flow/flow.pt --flow-steps 10 --vocoder 384x8 \
-    --vocoder-init runs/vocoder-384x8/vocoder-1000000.pt --critics runs/vocoder-384x8/last.pt \
-    --head-prosody own --mrd 0.5 --ssim 0 --gvar 0 --lr 1e-4 --steps 15000 --bf16
-python scripts/attach_generator.py --model runs/two-v2/acoustic/inference-focus.pt \
-    --flow runs/two-v2/flow/flow.pt --vocoder runs/two-v2/vocoder_gan/vocoder.pt \
-    --output runs/two-v2/inference.pt
-
-# Попередній ланцюжок v1 від базової моделі (по етапах або одразу):
-bash scripts/two_voices/run.sh data        # дані кожного голосу, потім одна тека
-bash scripts/two_voices/run.sh acoustic    # обидва голоси від бази
-bash scripts/two_voices/run.sh voices      # голоси бази видаляються з моделі
-bash scripts/two_voices/run.sh generator   # scripts/build_generator.sh, із зерном
-bash scripts/two_voices/run.sh sums        # sha256 входів і результатів
-bash scripts/two_voices/run.sh all
-```
-
-Докладний опис кроків v1/v2 (`train_focus_scorer.py`, `train_mel_head.py`, `train_flow_head.py`,
-`finetune_generator.py`, `attach_generator.py`) і менших інструментів — в
-[англійському README](README.md#generator-stage-and-the-two-voice-chain).
-
-## Тести
-
-```
-pytest
-node --test web/tests/                           # сторінка, воркер, плеєр (node 22, без пакетів)
-python tools/check_js_frontend.py <texts.txt>    # правила тексту на JavaScript проти Python
-```
-
-## Ліцензія та подяки
-
-Код — під ліцензією Apache License 2.0 (`LICENSE`). Навчені ваги
-(https://huggingface.co/skypro1111/liltts) публікуються окремо під ліцензією MIT, а датасет
-(https://huggingface.co/datasets/skypro1111/ukrainian_emotional_dataset) — під
-CC BY 4.0.
-
-liltts надихався роботами інших, які ми взяли за приклад:
-[tiny-voca](https://github.com/n4ze3m/tiny-voca) (невелика модель синтезу мовлення в браузері),
-FastSpeech і FastSpeech 2 (неавторегресивний синтез із передбаченням тривалостей, висоти тону й
-гучності), Vocos (вокодер повторює його архітектуру; скрипти генератора використовують його
-дискримінатори і втрати), GrainSpeech (складники структури й текстури в донавчанні), HiFi-GAN та
-UnivNet (дискримінатори в навчанні акустичної моделі), Neural Homomorphic Vocoder (стадія
-«джерело — фільтр» під час навчання). Правила вимови зроблено за модулем uk-pron із Вікісловника,
-наголос — із пакета ukrainian-word-stress, правила читання чисел у браузері — за num2words, а
-експортований граф виконує ONNX Runtime. Повний перелік — у `NOTICE`.
+Повна довідка з усіма компонентами контролю якості, фронтенду та правилами атрибуції — у файлі [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).

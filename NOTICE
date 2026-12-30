@@ -23,3 +23,11 @@ It also uses or follows:
 - ukrainian-word-stress (lang-uk): automatic stress and the stress dictionary of the web export.
 - num2words: the number-to-words rules of the browser text front end follow it.
 - ONNX Runtime and ONNX Runtime Web: running the exported graph.
+
+This repository is Karnemorkon/liltts, a fork of liltts (https://github.com/skypro1111/liltts)
+at commit d8733ce1f804728e520334f62e468b21a3ba8883. It adds a 19-voice Ukrainian emotional
+recipe (v2), a resumable GAN fine-tuning patch, OpenVoice V2 timbre-conversion data tooling,
+a 19-voice Gradio interface and static WASM demo, and full attribution. The code remains under
+the Apache License 2.0 (see LICENSE); trained weights are distributed separately under the MIT
+licence, while the Siren/Boyd recordings and emotional prompts are under CC BY 4.0 and the
+Common Voice 27.0 Ukrainian timbre references under CC0-1.0. See THIRD_PARTY_LICENSES.md.

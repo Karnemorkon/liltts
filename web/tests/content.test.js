@@ -11,7 +11,7 @@ const IDS = ["text", "mark", "tempo", "tempo-panel", "tempo-range", "tempo-value
              "mix-bar", "mix-toggle", "mix-panel", "mix-presets", "mix-rows", "mix-hint",
              "strength", "strength-value", "speed", "speed-value", "speak",
              "status", "bar", "stages", "result", "audio", "download", "m-audio", "m-time", "m-speed", "m-style", "phonemes",
-             "f-parameters", "f-size", "f-styles", "f-voices", "laugh-note"];
+             "f-parameters", "f-size", "f-styles", "f-voices", "laugh-note", "voice-desc"];
 
 const squeeze = (text) => text.replace(/\s+/g, " ");
 const body = HTML.slice(HTML.indexOf("<body>"), HTML.indexOf("<script"));
@@ -48,13 +48,20 @@ test("attributes the scripts and outside checks rely on", () => {
 const REPOSITORY = "https://github.com/skypro1111/liltts";
 
 test("nothing is fetched from another origin", () => {
+  const footer = HTML.slice(HTML.indexOf("<footer>"), HTML.indexOf("</footer>"));
   const links = Array.from(HTML.matchAll(/<a\b[^>]*\bhref="([^"]*)"/g), (found) => found[1]);
-  assert.deepEqual(links, [REPOSITORY], "the one link out of the page is the repository, in the footer");
-  for (const [, address] of HTML.matchAll(/\b(?:src|href)="([^"]*)"/g)) {
-    assert.ok(address === "player.js" || address.startsWith("data:") || address === REPOSITORY, address);
+  assert.ok(links.length > 0, "the fork's footer carries attribution links");
+  for (const [, attributes] of HTML.matchAll(/<a\b([^>]*)>/g)) {
+    if (/href="https?:\/\//.test(attributes)) assert.ok(attributes.includes('rel="noopener"'), attributes);
   }
-  const rest = HTML.replace(/xmlns='http:\/\/www\.w3\.org\/2000\/svg'/, "").replace(`href="${REPOSITORY}"`, "");
+  for (const [, address] of HTML.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]*)"/g)) {
+    assert.ok(address === "player.js" || address.startsWith("data:"), address);
+  }
+  const rest = HTML.slice(0, HTML.indexOf("<footer>"))
+    .replace(/xmlns='http:\/\/www\.w3\.org\/2000\/svg'/, "");
   assert.doesNotMatch(rest, /https?:\/\/|@import|url\(/);
+  assert.ok(footer.includes(`href="${REPOSITORY}"`), "upstream liltts is credited");
+  assert.ok(footer.includes("https://huggingface.co/Morkon/liltts-19-voices-emotional-tts"));
 });
 
 test("every colour is a custom property", () => {
@@ -69,7 +76,7 @@ test("every colour is a custom property", () => {
 
 test("the footer ends the page", () => {
   const footer = /<footer>([\s\S]*?)<\/footer>/.exec(HTML)[1];
-  assert.equal(footer.split("<p").length - 1, 6);
+  assert.equal(footer.split("<p").length - 1, 7);
   assert.ok(footer.includes(`href="${REPOSITORY}"`));
   assert.match(HTML, /<\/footer>\s*<\/main>\s*<script src="player\.js"><\/script>/);
 });

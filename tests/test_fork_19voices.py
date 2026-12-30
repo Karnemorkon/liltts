@@ -5,6 +5,7 @@ documentation, resumable GAN patch and attribution.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -84,12 +85,15 @@ def test_docs_and_attribution():
 
 
 def test_no_private_paths_in_scripts():
+    home = str(Path.home())
+    private_lan = re.compile(r"\b192\.168\.\d{1,3}\.\d{1,3}\b")
     for path in sorted(ROOT.rglob("*")):
         if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts:
             continue
         if path.suffix not in {".py", ".sh", ".js", ".html", ".md"}:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        assert ("/home" + "/morkon") not in text, path
-        assert "192.168." + "22.146" not in text, path
-        assert "/tmp/" + "opencode" not in text, path
+        assert home not in text, path
+        assert private_lan.search(text) is None, path
+        assert "id_ed25519" not in text, path
+        assert "root@" not in text, path
